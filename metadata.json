@@ -1,0 +1,6 @@
+{
+  "name": "Nexus AI: Next-Gen Conversational Platform",
+  "description": "A supercharged ChatGPT clone featuring a collaborative canvas, advanced memory management, RAG pipeline, and multi-step agentic reasoning. Built for production-grade performance and scalability.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
