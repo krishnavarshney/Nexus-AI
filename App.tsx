@@ -303,10 +303,26 @@ const App: React.FC = () => {
 
     // --- EXISTING APP STATE ---
     const { showToast } = useToast();
+    const settingsContext = useSettingsContext();
     const tools = useTools();
     const automations = useAutomations();
     const agentStore = useAgents();
-    const convos = useConversations({ workflows: automations.workflows, mcpTools: tools.activeMcpToolsPayload });
+    const modelCatalog = useModelCatalog(tools.ollamaModels, openRouterModels, apiKeys);
+    const allModels = modelCatalog.allModels;
+    const modelNameMap = useMemo(() => {
+        const map: Record<string, string> = {};
+        for (const m of allModels) {
+            map[m.id] = m.name;
+        }
+        return map;
+    }, [allModels]);
+    const convos = useConversations({
+        workflows: automations.workflows,
+        mcpTools: tools.activeMcpToolsPayload,
+        activeOrchestrator: agentStore.activeOrchestrator,
+        orchestratorSkills: agentStore.skills,
+        modelNameMap,
+    });
 
     const [isHistoryPanelCollapsed, setIsHistoryPanelCollapsed] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -343,10 +359,6 @@ const App: React.FC = () => {
     const [isMobile, setIsMobile] = useState(false);
     const [settingToHighlight, setSettingToHighlight] = useState<string | null>(null);
     const [deleteRequest, setDeleteRequest] = useState<{ id: string, title: string } | null>(null);
-    
-    const settingsContext = useSettingsContext();
-    const modelCatalog = useModelCatalog(tools.ollamaModels, openRouterModels, apiKeys);
-    const allModels = modelCatalog.allModels;
 
     const handleSyncModels = useCallback(async () => {
         const result = await modelCatalog.refreshModels(true);
@@ -749,6 +761,20 @@ const App: React.FC = () => {
         userName: userName,
         onUserVersionChange: convos.handleUserVersionChange,
         allModels,
+        orchestrationHarnesses: agentStore.harnesses,
+        activeOrchestrator: agentStore.activeOrchestrator,
+        onSelectOrchestrator: (harnessId: string | null) => {
+            agentStore.setActiveOrchestratorId(harnessId);
+            if (harnessId) {
+                const chosen = agentStore.harnesses.find((h) => h.id === harnessId);
+                if (chosen) {
+                    showToast({ message: `Orchestrator active: ${chosen.name}`, type: 'success' });
+                }
+            } else {
+                showToast({ message: 'Orchestrator disabled (single-model mode).', type: 'info' });
+            }
+        },
+        onOpenOrchestratorStudio: () => setViewMode('agents'),
     };
 
     const renderView = () => {
@@ -776,6 +802,8 @@ const App: React.FC = () => {
                         agents={agentStore.agents}
                         skills={agentStore.skills}
                         activeAgentId={agentStore.activeAgentId}
+                        harnesses={agentStore.harnesses}
+                        activeOrchestratorId={agentStore.activeOrchestratorId}
                         allModels={allModels}
                         mcpServers={settingsContext.mcpServers}
                         testingServerIds={tools.testingServerIds}
@@ -784,6 +812,25 @@ const App: React.FC = () => {
                         onUpdateAgent={agentStore.updateAgent}
                         onDuplicateAgent={agentStore.duplicateAgent}
                         onDeleteAgent={agentStore.deleteAgent}
+                        onCreateHarness={agentStore.createHarness}
+                        onUpdateHarness={agentStore.updateHarness}
+                        onDuplicateHarness={agentStore.duplicateHarness}
+                        onDeleteHarness={agentStore.deleteHarness}
+                        onActivateOrchestratorInChat={(harnessId, launchToChat) => {
+                            agentStore.setActiveOrchestratorId(harnessId);
+                            if (harnessId) {
+                                const chosen = agentStore.harnesses.find((h) => h.id === harnessId);
+                                showToast({
+                                    message: `Orchestrator "${chosen?.name || 'Harness'}" active in Chat.`,
+                                    type: 'success',
+                                });
+                                if (launchToChat) {
+                                    setViewMode('chat');
+                                }
+                            } else {
+                                showToast({ message: 'Orchestrator disabled in Chat.', type: 'info' });
+                            }
+                        }}
                         onLaunchAgent={(agent, initialPrompt) => {
                             const compiledSystem = composeAgentSystemPrompt(
                                 agent,

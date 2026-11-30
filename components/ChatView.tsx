@@ -13,6 +13,7 @@ import {
   type Conversation,
   type MemoryType,
   type ModelDefinition,
+  type OrchestrationHarness,
   type Theme,
 } from '../types';
 import { ChatMessage } from './ChatMessage';
@@ -78,6 +79,10 @@ interface ChatViewProps {
   userName: string;
   onUserVersionChange?: (messageId: string, newIndex: number) => void;
   allModels?: ModelDefinition[];
+  orchestrationHarnesses?: OrchestrationHarness[];
+  activeOrchestrator?: OrchestrationHarness | null;
+  onSelectOrchestrator?: (harnessId: string | null) => void;
+  onOpenOrchestratorStudio?: () => void;
 }
 
 const neutralColor = { from: '', to: '', icon: '' };
@@ -175,6 +180,10 @@ export const ChatView: React.FC<ChatViewProps> = (props) => {
     userName,
     onUserVersionChange,
     allModels: providedModels,
+    orchestrationHarnesses,
+    activeOrchestrator,
+    onSelectOrchestrator,
+    onOpenOrchestratorStudio,
   } = props;
 
   const { showSuggestionCards, autoScrollLock, theme } = useSettingsContext();
@@ -413,6 +422,11 @@ export const ChatView: React.FC<ChatViewProps> = (props) => {
             onOpenTokenizer={onOpenTokenizer}
             activeConversation={activeConversation}
             onOpenContextViewer={onOpenContextViewer}
+            orchestrationHarnesses={orchestrationHarnesses}
+            activeOrchestrator={activeOrchestrator}
+            onSelectOrchestrator={onSelectOrchestrator}
+            onOpenOrchestratorStudio={onOpenOrchestratorStudio}
+            allModels={allModels}
           />
         )}
       </div>

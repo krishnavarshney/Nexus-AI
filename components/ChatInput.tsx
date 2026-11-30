@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, Layers, Check } from 'lucide-react';
 import {
   SendIcon,
   StopIcon,
@@ -26,6 +26,8 @@ import {
   type MemoryType,
   type AgentCommand,
   type Tone,
+  type OrchestrationHarness,
+  type ModelDefinition,
 } from '../types';
 import { Tooltip } from './Sidebar';
 import { ToolSelector } from './ToolSelector';
@@ -63,6 +65,11 @@ interface ChatInputProps {
   onOpenTokenizer: (text: string) => void;
   activeConversation: Conversation | null;
   onOpenContextViewer: (context: PromptContext) => void;
+  orchestrationHarnesses?: OrchestrationHarness[];
+  activeOrchestrator?: OrchestrationHarness | null;
+  onSelectOrchestrator?: (harnessId: string | null) => void;
+  onOpenOrchestratorStudio?: () => void;
+  allModels?: ModelDefinition[];
 }
 
 const ContextIndicator: React.FC<{
@@ -132,6 +139,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onOpenTokenizer,
   activeConversation,
   onOpenContextViewer,
+  orchestrationHarnesses = [],
+  activeOrchestrator = null,
+  onSelectOrchestrator,
+  onOpenOrchestratorStudio,
+  allModels = [],
 }) => {
   const { enterToSend, userName, reasoningParsePdfAsImage, theme } = useSettingsContext();
   const { showToast } = useToast();
@@ -139,7 +151,25 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [selectedTone, setSelectedTone] = useState<Tone>(tones[0]);
   const [isCreateToneModalOpen, setIsCreateToneModalOpen] = useState(false);
   const [isMobileTrayOpen, setIsMobileTrayOpen] = useState(false);
+  const [isOrchestratorMenuOpen, setIsOrchestratorMenuOpen] = useState(false);
+  const orchestratorMenuRef = useRef<HTMLDivElement>(null);
   const [isComposerFocused, setIsComposerFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isOrchestratorMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (orchestratorMenuRef.current && !orchestratorMenuRef.current.contains(e.target as Node)) {
+        setIsOrchestratorMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isOrchestratorMenuOpen]);
+
+  const resolveModelLabel = useCallback(
+    (id: string) => allModels.find((m) => m.id === id)?.name || id,
+    [allModels]
+  );
 
   const isDarkMode = useMemo(() => {
     if (theme === 'auto') {
@@ -481,6 +511,20 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         <BarChart3Icon className="w-3.5 h-3.5" />
         <span>Analyst</span>
       </ModeToggle>
+      {onSelectOrchestrator && (
+        <ModeToggle
+          isActive={Boolean(activeOrchestrator)}
+          onClick={() => setIsOrchestratorMenuOpen((v) => !v)}
+          tooltip={
+            activeOrchestrator
+              ? `Orchestrator active: ${activeOrchestrator.name}`
+              : 'Route chat through a multi-model Orchestration Harness'
+          }
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>{activeOrchestrator ? activeOrchestrator.name : 'Orchestrator'}</span>
+        </ModeToggle>
+      )}
       {onOpenMcpSettings && (
         <ModeToggle
           isActive={activeMcpToolCount > 0}
@@ -547,6 +591,77 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             setSelectedIndex={setSelectedAgentCommandIndex}
           />
 
+          {isOrchestratorMenuOpen && onSelectOrchestrator && (
+            <div
+              ref={orchestratorMenuRef}
+              className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-80 mb-2 rounded-2xl border border-border bg-card shadow-2xl p-2 z-50"
+            >
+              <div className="px-2.5 py-1.5 border-b border-border/60 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Orchestration Harness
+                </span>
+                {onOpenOrchestratorStudio && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOrchestratorMenuOpen(false);
+                      onOpenOrchestratorStudio();
+                    }}
+                    className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Configure
+                  </button>
+                )}
+              </div>
+
+              <div className="py-1 space-y-0.5 max-h-64 overflow-y-auto scroll-pane">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectOrchestrator(null);
+                    setIsOrchestratorMenuOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs flex items-center justify-between gap-2 transition-colors min-h-[40px] ${
+                    !activeOrchestrator
+                      ? 'bg-muted text-foreground font-medium'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  }`}
+                >
+                  <span>Off (Direct single model)</span>
+                  {!activeOrchestrator && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+
+                {orchestrationHarnesses.map((h) => {
+                  const selected = activeOrchestrator?.id === h.id;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectOrchestrator(h.id);
+                        setIsOrchestratorMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl text-xs flex items-start justify-between gap-2 transition-colors min-h-[44px] ${
+                        selected
+                          ? 'bg-blue-500/10 text-foreground font-medium'
+                          : 'text-foreground hover:bg-muted/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold">{h.name}</div>
+                        <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                          {resolveModelLabel(h.plannerModelId)} → {resolveModelLabel(h.executorModelId)}
+                          {h.enableReviewPhase ? ` → ${resolveModelLabel(h.reviewerModelId)}` : ''}
+                        </div>
+                      </div>
+                      {selected && <Check className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <BorderBeam
             size="md"
             borderRadius={16}
@@ -569,6 +684,47 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             } as React.CSSProperties}
           >
             <div className="relative rounded-2xl border border-border/80 bg-card shadow-sm transition-colors">
+
+          {activeOrchestrator && (
+            <div className="px-3.5 py-2 border-b border-border/70 bg-blue-500/[0.06] flex items-center justify-between gap-2 rounded-t-2xl">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <Layers className="w-3 h-3" />
+                </span>
+                <div className="min-w-0 text-xs flex items-center gap-1.5 flex-wrap">
+                  <span className="font-semibold text-foreground truncate">{activeOrchestrator.name}</span>
+                  <span className="text-muted-foreground hidden sm:inline">·</span>
+                  <span className="text-[11px] text-muted-foreground truncate hidden sm:inline">
+                    {resolveModelLabel(activeOrchestrator.plannerModelId)} → {resolveModelLabel(activeOrchestrator.executorModelId)}
+                    {activeOrchestrator.enableReviewPhase
+                      ? ` → ${resolveModelLabel(activeOrchestrator.reviewerModelId)}`
+                      : ''}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {onOpenOrchestratorStudio && (
+                  <button
+                    type="button"
+                    onClick={onOpenOrchestratorStudio}
+                    className="px-2 py-1 rounded-md text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition-colors"
+                  >
+                    Edit
+                  </button>
+                )}
+                {onSelectOrchestrator && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectOrchestrator(null)}
+                    aria-label="Disable orchestrator harness"
+                    className="min-w-[26px] min-h-[26px] flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  >
+                    <XIcon className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {attachment && (
             <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-3">

@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, Tone } from '../types';
+import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
 import { generateContentStream } from '../services/llmService';
 import { type ActiveMcpToolPayload } from '../services/mcpService';
 import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions } from '../services/memoryService';
+import { buildPlannerSystemPrompt, buildExecutorSystemPrompt, buildReviewerSystemPrompt } from '../data/agentFramework';
 import { encode } from 'gpt-tokenizer';
 import { useSettingsContext, useToast } from '../contexts/AppContexts';
 
@@ -145,9 +146,15 @@ const getInitialLiveStatus = (
 export const useConversations = ({
     workflows,
     mcpTools = [],
+    activeOrchestrator = null,
+    orchestratorSkills = [],
+    modelNameMap = {},
 }: {
     workflows: AutomationWorkflow[];
     mcpTools?: ActiveMcpToolPayload[];
+    activeOrchestrator?: OrchestrationHarness | null;
+    orchestratorSkills?: AgentSkill[];
+    modelNameMap?: Record<string, string>;
 }) => {
     const { showToast } = useToast();
     const { apiKeys, userName } = useSettingsContext();
@@ -446,8 +453,8 @@ export const useConversations = ({
 
         setGeneratingConversations(prev => new Set(prev).add(targetConversationId));
 
-        // Parallel generation for each model
-        await Promise.all(activeModels.map(async (modelId) => {
+        // Parallel generation for each model (or routed multi-model Orchestration Harness when active)
+        await Promise.all(activeModels.map(async (modelId, modelIdx) => {
             const startTime = Date.now();
             let fullContent = '';
             const currentConvo = baseConversationForContext;
@@ -465,32 +472,267 @@ export const useConversations = ({
 
             let streamErrored = false;
 
+            const appendTraceStep = (step: AgenticTrace['steps'][number]) => {
+                setConversations(prev => prev.map(c => {
+                    if (c.id === targetConversationId) {
+                        const lastMsg = c.messages[c.messages.length - 1];
+                        if (lastMsg.id === modelMessageId && lastMsg.modelOutputs?.[modelId]) {
+                            const updatedOutputs = { ...lastMsg.modelOutputs };
+                            const responses = [...updatedOutputs[modelId]!.responses];
+                            const existingSteps = responses[0].agenticTrace?.steps || [];
+                            responses[0] = {
+                                ...responses[0],
+                                promptContext,
+                                agenticTrace: { steps: [...existingSteps, step] },
+                            };
+                            updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
+                            return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
+                        }
+                    }
+                    return c;
+                }));
+            };
+
+            const setLiveStatusText = (statusText: string) => {
+                setConversations(prev => prev.map(c => {
+                    if (c.id === targetConversationId) {
+                        const lastMsg = c.messages[c.messages.length - 1];
+                        if (lastMsg.id === modelMessageId && lastMsg.modelOutputs?.[modelId]) {
+                            const updatedOutputs = { ...lastMsg.modelOutputs };
+                            const responses = [...updatedOutputs[modelId]!.responses];
+                            responses[0] = { ...responses[0], liveStatus: statusText };
+                            updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
+                            return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
+                        }
+                    }
+                    return c;
+                }));
+            };
+
+            const setStreamContent = (contentText: string) => {
+                setConversations(prev => prev.map(c => {
+                    if (c.id === targetConversationId) {
+                        const lastMsg = c.messages[c.messages.length - 1];
+                        if (lastMsg.id === modelMessageId && lastMsg.modelOutputs?.[modelId]) {
+                            const updatedOutputs = { ...lastMsg.modelOutputs };
+                            const responses = [...updatedOutputs[modelId]!.responses];
+                            responses[0] = {
+                                ...responses[0],
+                                content: [contentText],
+                                promptContext,
+                            };
+                            updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
+                            return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
+                        }
+                    }
+                    return c;
+                }));
+            };
+
+            const appendSources = (rawSources: any[]) => {
+                const mappedSources = rawSources.map(s => {
+                    if (s.web) {
+                        return { title: s.web.title || 'Web Source', url: s.web.uri || '' };
+                    }
+                    return null;
+                }).filter((s): s is { title: string; url: string } => !!s && !!s.url);
+
+                if (mappedSources.length > 0) {
+                    setConversations(prev => prev.map(c => {
+                        if (c.id === targetConversationId) {
+                            const lastMsg = c.messages[c.messages.length - 1];
+                            if (lastMsg.id === modelMessageId && lastMsg.modelOutputs?.[modelId]) {
+                                const updatedOutputs = { ...lastMsg.modelOutputs };
+                                const responses = [...updatedOutputs[modelId]!.responses];
+                                const existingSources = responses[0].sources || [];
+                                const allSources = [...existingSources, ...mappedSources];
+                                const uniqueSources = Array.from(new Map(allSources.map(s => [s.url, s])).values());
+                                responses[0] = { ...responses[0], sources: uniqueSources };
+                                updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
+                                return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
+                            }
+                        }
+                        return c;
+                    }));
+                }
+            };
+
             try {
+                if (activeOrchestrator && modelIdx === 0) {
+                    const harness = activeOrchestrator;
+                    const plannerLabel = modelNameMap[harness.plannerModelId] || harness.plannerModelId;
+                    const executorLabel = modelNameMap[harness.executorModelId] || harness.executorModelId;
+                    const reviewerLabel = modelNameMap[harness.reviewerModelId] || harness.reviewerModelId;
+
+                    // --- STAGE 1: PLANNER ---
+                    setLiveStatusText(`Planning with ${plannerLabel} (${harness.plannerEffort} effort)...`);
+                    const planStart = Date.now();
+                    let planText = '';
+                    let planError: string | null = null;
+
+                    const plannerConfig: ModelConfig = {
+                        ...finalConfig,
+                        temperature: harness.plannerEffort === 'xhigh' ? 0.25 : 0.35,
+                        systemInstruction: buildPlannerSystemPrompt(
+                            harness,
+                            finalConfig.systemInstruction || '',
+                            orchestratorSkills
+                        ),
+                    };
+
+                    await generateContentStream(
+                        messagesForContext,
+                        harness.plannerModelId,
+                        apiKeys,
+                        (chunk) => { planText += chunk; },
+                        (err) => { planError = err; },
+                        () => stopGenerationRef.current,
+                        'direct',
+                        plannerConfig,
+                        false
+                    );
+
+                    const planDuration = Math.max(1, Date.now() - planStart);
+                    appendTraceStep({
+                        id: `orch-plan-${Date.now()}`,
+                        type: 'plan',
+                        status: planError && !planText.trim() ? 'error' : 'completed',
+                        durationMs: planDuration,
+                        timestamp: Date.now(),
+                        toolName: `Planner · ${plannerLabel} (${harness.plannerEffort})`,
+                        thought: planError && !planText.trim()
+                            ? `Planner fallback triggered (${planError}); proceeding directly to Executor.`
+                            : `Planned architecture and worker assignments using ${plannerLabel}.`,
+                        output: (planText || planError || 'Proceeding directly to execution.').slice(0, 4000),
+                    });
+
+                    if (!stopGenerationRef.current) {
+                        // --- STAGE 2: EXECUTOR ---
+                        setLiveStatusText(`Executing with ${executorLabel}...`);
+                        const execStart = Date.now();
+                        let execText = '';
+                        let execError: string | null = null;
+
+                        const executorConfig: ModelConfig = {
+                            ...finalConfig,
+                            systemInstruction: buildExecutorSystemPrompt(
+                                harness,
+                                planText.trim() || `Address the user's request directly: ${prompt}`,
+                                finalConfig.systemInstruction || '',
+                                orchestratorSkills
+                            ),
+                        };
+
+                        await generateContentStream(
+                            messagesForContext,
+                            harness.executorModelId,
+                            apiKeys,
+                            (chunk) => {
+                                execText += chunk;
+                                fullContent = execText;
+                                setStreamContent(fullContent);
+                            },
+                            (err) => {
+                                execError = err;
+                                if (!execText.trim()) {
+                                    streamErrored = true;
+                                    showToast({ message: `Executor (${executorLabel}): ${err}`, type: 'error' });
+                                }
+                            },
+                            () => stopGenerationRef.current,
+                            mcpTools.length > 0 ? 'agentic' : reasoningMode,
+                            executorConfig,
+                            useRAG,
+                            appendSources,
+                            mcpTools,
+                            appendTraceStep,
+                            (subStatus) => setLiveStatusText(`Executing (${executorLabel}): ${subStatus}`)
+                        );
+
+                        const execDuration = Math.max(1, Date.now() - execStart);
+                        appendTraceStep({
+                            id: `orch-exec-${Date.now()}`,
+                            type: 'tool',
+                            status: execError && !execText.trim() ? 'error' : 'completed',
+                            durationMs: execDuration,
+                            timestamp: Date.now(),
+                            toolName: `Executor · ${executorLabel}`,
+                            thought: `Executed plan with ${executorLabel}${mcpTools.length > 0 ? ` (${mcpTools.length} MCP tools available)` : ''}.`,
+                            output: (execText || execError || '').slice(0, 4000),
+                        });
+
+                        // --- STAGE 3: REVIEWER / VERIFIER (OPTIONAL) ---
+                        if (harness.enableReviewPhase && !stopGenerationRef.current && execText.trim()) {
+                            setLiveStatusText(`Verifying & reviewing with ${reviewerLabel}...`);
+                            const reviewStart = Date.now();
+                            let reviewedText = '';
+                            let reviewError: string | null = null;
+
+                            const reviewerConfig: ModelConfig = {
+                                ...finalConfig,
+                                temperature: 0.25,
+                                systemInstruction: buildReviewerSystemPrompt(
+                                    harness,
+                                    planText.trim() || 'Direct execution without separate plan.',
+                                    finalConfig.systemInstruction || ''
+                                ),
+                            };
+
+                            const reviewMessages: Message[] = [
+                                {
+                                    id: `orch-review-req-${Date.now()}`,
+                                    role: Role.User,
+                                    content: [
+                                        `Original User Request:\n${prompt}\n\n---\nExecutor Draft Output:\n${execText}\n\n---\nVerify accuracy, completeness, and edge cases against the plan, and output the polished final answer.`,
+                                    ],
+                                },
+                            ];
+
+                            await generateContentStream(
+                                reviewMessages,
+                                harness.reviewerModelId,
+                                apiKeys,
+                                (chunk) => {
+                                    reviewedText += chunk;
+                                    fullContent = reviewedText;
+                                    setStreamContent(fullContent);
+                                },
+                                (err) => { reviewError = err; },
+                                () => stopGenerationRef.current,
+                                'direct',
+                                reviewerConfig,
+                                false
+                            );
+
+                            const reviewDuration = Math.max(1, Date.now() - reviewStart);
+                            // If reviewer failed without outputting content, preserve Executor's output cleanly
+                            if (!reviewedText.trim() && execText.trim()) {
+                                fullContent = execText;
+                                setStreamContent(fullContent);
+                            }
+
+                            appendTraceStep({
+                                id: `orch-review-${Date.now()}`,
+                                type: 'observation',
+                                status: reviewError && !reviewedText.trim() ? 'error' : 'completed',
+                                durationMs: reviewDuration,
+                                timestamp: Date.now(),
+                                toolName: `Verifier · ${reviewerLabel}`,
+                                thought: reviewError && !reviewedText.trim()
+                                    ? `Reviewer skipped due to error (${reviewError}); preserved verified Executor output.`
+                                    : `Audited and finalized output with ${reviewerLabel}.`,
+                                output: (reviewedText ? `Verified final output (${reviewedText.length} chars).` : reviewError || 'Preserved Executor output.').slice(0, 4000),
+                            });
+                        }
+                    }
+                } else {
                 await generateContentStream(
                     messagesForContext,
                     modelId,
                     apiKeys,
                     (chunk) => {
                         fullContent += chunk;
-                        setConversations(prev => prev.map(c => {
-                            if (c.id === targetConversationId) {
-                                const lastMsg = c.messages[c.messages.length - 1];
-                                if (lastMsg.id === modelMessageId) {
-                                    const updatedOutputs = { ...lastMsg.modelOutputs };
-                                    if (updatedOutputs[modelId]) {
-                                        const responses = [...updatedOutputs[modelId]!.responses];
-                                        responses[0] = { 
-                                            ...responses[0], 
-                                            content: [fullContent],
-                                            promptContext // Save context for debugging
-                                        };
-                                        updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
-                                    }
-                                    return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
-                                }
-                            }
-                            return c;
-                        }));
+                        setStreamContent(fullContent);
                     },
                     (error) => {
                         streamErrored = true;
@@ -500,80 +742,12 @@ export const useConversations = ({
                     reasoningMode,
                     finalConfig,
                     useRAG,
-                    (rawSources) => {
-                        // Robustly handle both 'web' and 'retrievedContext' chunks from Gemini/Vertex
-                        const mappedSources = rawSources.map(s => {
-                            if (s.web) {
-                                return { title: s.web.title || 'Web Source', url: s.web.uri || '' };
-                            }
-                            // Handle other grounding types if necessary in future
-                            return null;
-                        }).filter((s): s is { title: string; url: string } => !!s && !!s.url);
-
-                        if (mappedSources.length > 0) {
-                            setConversations(prev => prev.map(c => {
-                                if (c.id === targetConversationId) {
-                                    const lastMsg = c.messages[c.messages.length - 1];
-                                    if (lastMsg.id === modelMessageId) {
-                                        const updatedOutputs = { ...lastMsg.modelOutputs };
-                                        if (updatedOutputs[modelId]) {
-                                            const responses = [...updatedOutputs[modelId]!.responses];
-                                            const existingSources = responses[0].sources || [];
-                                            const allSources = [...existingSources, ...mappedSources];
-                                            const uniqueSources = Array.from(new Map(allSources.map(s => [s.url, s])).values());
-
-                                            responses[0] = {
-                                                ...responses[0],
-                                                sources: uniqueSources
-                                            };
-                                            updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
-                                        }
-                                        return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
-                                    }
-                                }
-                                return c;
-                            }));
-                        }
-                    },
+                    appendSources,
                     mcpTools,
-                    (traceStep) => {
-                        setConversations(prev => prev.map(c => {
-                            if (c.id === targetConversationId) {
-                                const lastMsg = c.messages[c.messages.length - 1];
-                                if (lastMsg.id === modelMessageId) {
-                                    const updatedOutputs = { ...lastMsg.modelOutputs };
-                                    if (updatedOutputs[modelId]) {
-                                        const responses = [...updatedOutputs[modelId]!.responses];
-                                        const existingSteps = responses[0].agenticTrace?.steps || [];
-                                        responses[0] = {
-                                            ...responses[0],
-                                            promptContext,
-                                            agenticTrace: { steps: [...existingSteps, traceStep] },
-                                        };
-                                        updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
-                                    }
-                                    return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
-                                }
-                            }
-                            return c;
-                        }));
-                    },
-                    (liveStatus) => {
-                        setConversations(prev => prev.map(c => {
-                            if (c.id === targetConversationId) {
-                                const lastMsg = c.messages[c.messages.length - 1];
-                                if (lastMsg.id === modelMessageId && lastMsg.modelOutputs?.[modelId]) {
-                                    const updatedOutputs = { ...lastMsg.modelOutputs };
-                                    const responses = [...updatedOutputs[modelId]!.responses];
-                                    responses[0] = { ...responses[0], liveStatus };
-                                    updatedOutputs[modelId] = { ...updatedOutputs[modelId]!, responses };
-                                    return { ...c, messages: [...c.messages.slice(0, -1), { ...lastMsg, modelOutputs: updatedOutputs }] };
-                                }
-                            }
-                            return c;
-                        }));
-                    }
+                    appendTraceStep,
+                    setLiveStatusText
                 );
+                }
 
                 // Finalize immediately once the main stream completes so latency stays accurate and UI unlocks right away
                 const streamTimeTakenMs = Date.now() - startTime;
@@ -670,7 +844,7 @@ export const useConversations = ({
             return next;
         });
 
-    }, [activeConversationId, conversations, apiKeys, handleRenameConversation, userName, showToast, mcpTools]);
+    }, [activeConversationId, conversations, apiKeys, handleRenameConversation, userName, showToast, mcpTools, activeOrchestrator, orchestratorSkills, modelNameMap]);
 
     const handleRegenerate = useCallback(async (messageId: string, modelId: ModelId) => {
         if (!activeConversationId) return;

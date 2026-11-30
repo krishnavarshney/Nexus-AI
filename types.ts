@@ -438,3 +438,36 @@ export interface CustomAgent {
   createdAt: number;
   updatedAt: number;
 }
+
+// --- MULTI-MODEL ORCHESTRATION HARNESS ---
+
+export type PlannerEffort = 'medium' | 'high' | 'xhigh';
+
+export type OrchestratorWorkerRole = 'coordinator' | 'interface' | 'logic' | 'verifier';
+
+export interface OrchestratorWorker {
+  id: string;
+  name: string;
+  role: OrchestratorWorkerRole;
+  description: string;
+  enabled: boolean;
+  accent: 'blue' | 'emerald' | 'amber' | 'rose';
+  modelOverride?: ModelId;
+}
+
+export interface OrchestrationHarness {
+  id: string;
+  name: string;
+  description: string;
+  plannerModelId: ModelId;
+  executorModelId: ModelId;
+  reviewerModelId: ModelId;
+  plannerEffort: PlannerEffort;
+  enableReviewPhase: boolean;
+  workers: OrchestratorWorker[];
+  attachedSkillIds: string[];
+  systemDirective?: string;
+  isBuiltin?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}

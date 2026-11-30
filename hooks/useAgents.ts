@@ -1,11 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
-import { type AgentSkill, type CustomAgent } from '../types';
-import { STARTER_AGENTS, parseSkillMarkdown } from '../data/agentFramework';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { type AgentSkill, type CustomAgent, type OrchestrationHarness } from '../types';
+import { STARTER_AGENTS, STARTER_HARNESSES, parseSkillMarkdown } from '../data/agentFramework';
 import { useToast } from '../contexts/AppContexts';
 
 const SKILLS_STORAGE_KEY = 'nexus_agent_skills_v2';
 const AGENTS_STORAGE_KEY = 'nexus_custom_agents_v2';
 const ACTIVE_AGENT_STORAGE_KEY = 'nexus_active_agent_id_v2';
+const HARNESSES_STORAGE_KEY = 'nexus_orchestration_harnesses_v1';
+const ACTIVE_HARNESS_STORAGE_KEY = 'nexus_active_orchestrator_id_v1';
 
 const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -27,13 +29,24 @@ function loadStoredAgents(): CustomAgent[] {
     if (!raw) return STARTER_AGENTS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return STARTER_AGENTS;
-    // Ensure migrated agents have the goal field
     return parsed.map((a: any) => ({
       ...a,
       goal: typeof a.goal === 'string' ? a.goal : a.description || '',
     }));
   } catch {
     return STARTER_AGENTS;
+  }
+}
+
+function loadStoredHarnesses(): OrchestrationHarness[] {
+  try {
+    const raw = localStorage.getItem(HARNESSES_STORAGE_KEY);
+    if (!raw) return STARTER_HARNESSES;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return STARTER_HARNESSES;
+    return parsed.filter((h: any) => h && typeof h.id === 'string' && typeof h.name === 'string');
+  } catch {
+    return STARTER_HARNESSES;
   }
 }
 
@@ -45,6 +58,15 @@ export const useAgents = () => {
   const [activeAgentId, setActiveAgentId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(ACTIVE_AGENT_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [harnesses, setHarnesses] = useState<OrchestrationHarness[]>(loadStoredHarnesses);
+  const [activeOrchestratorId, setActiveOrchestratorId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_HARNESS_STORAGE_KEY) || null;
     } catch {
       return null;
     }
@@ -75,6 +97,29 @@ export const useAgents = () => {
     }
   }, [activeAgentId]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(HARNESSES_STORAGE_KEY, JSON.stringify(harnesses));
+    } catch (err) {
+      console.error('Failed to persist orchestration harnesses:', err);
+    }
+  }, [harnesses]);
+
+  useEffect(() => {
+    try {
+      if (activeOrchestratorId) localStorage.setItem(ACTIVE_HARNESS_STORAGE_KEY, activeOrchestratorId);
+      else localStorage.removeItem(ACTIVE_HARNESS_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeOrchestratorId]);
+
+  const activeOrchestrator = useMemo(
+    () => harnesses.find((h) => h.id === activeOrchestratorId) || null,
+    [harnesses, activeOrchestratorId]
+  );
+
+  // --- SKILLS ---
   const installSkills = useCallback(
     (
       incoming: Array<Omit<AgentSkill, 'id' | 'installedAt'>>,
@@ -179,11 +224,18 @@ export const useAgents = () => {
           skillIds: a.skillIds.filter((sid) => sid !== id),
         }))
       );
+      setHarnesses((prev) =>
+        prev.map((h) => ({
+          ...h,
+          attachedSkillIds: h.attachedSkillIds.filter((sid) => sid !== id),
+        }))
+      );
       showToast({ message: 'Skill removed.', type: 'info' });
     },
     [showToast]
   );
 
+  // --- AGENTS ---
   const createAgent = useCallback(
     (draft: Omit<CustomAgent, 'id' | 'createdAt' | 'updatedAt'>): CustomAgent => {
       const now = Date.now();
@@ -236,11 +288,68 @@ export const useAgents = () => {
     [activeAgentId, showToast]
   );
 
+  // --- ORCHESTRATION HARNESSES ---
+  const createHarness = useCallback(
+    (draft: Omit<OrchestrationHarness, 'id' | 'createdAt' | 'updatedAt'>): OrchestrationHarness => {
+      const now = Date.now();
+      const created: OrchestrationHarness = {
+        ...draft,
+        id: makeId('harness'),
+        isBuiltin: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setHarnesses((prev) => [created, ...prev]);
+      showToast({ message: `Created orchestration harness "${created.name}".`, type: 'success' });
+      return created;
+    },
+    [showToast]
+  );
+
+  const updateHarness = useCallback((id: string, updates: Partial<OrchestrationHarness>) => {
+    setHarnesses((prev) =>
+      prev.map((h) => (h.id === id ? { ...h, ...updates, updatedAt: Date.now() } : h))
+    );
+  }, []);
+
+  const duplicateHarness = useCallback(
+    (id: string): OrchestrationHarness | null => {
+      const source = harnesses.find((h) => h.id === id);
+      if (!source) return null;
+      const now = Date.now();
+      const copy: OrchestrationHarness = {
+        ...JSON.parse(JSON.stringify(source)),
+        id: makeId('harness'),
+        name: `${source.name} (Copy)`,
+        isBuiltin: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setHarnesses((prev) => [copy, ...prev]);
+      showToast({ message: `Duplicated "${source.name}".`, type: 'success' });
+      return copy;
+    },
+    [harnesses, showToast]
+  );
+
+  const deleteHarness = useCallback(
+    (id: string) => {
+      setHarnesses((prev) => prev.filter((h) => h.id !== id));
+      if (activeOrchestratorId === id) setActiveOrchestratorId(null);
+      showToast({ message: 'Orchestration harness deleted.', type: 'info' });
+    },
+    [activeOrchestratorId, showToast]
+  );
+
   return {
     skills,
     agents,
     activeAgentId,
     setActiveAgentId,
+    harnesses,
+    activeOrchestratorId,
+    activeOrchestrator,
+    setActiveOrchestratorId,
     installSkills,
     createSkill,
     importSkillMarkdown,
@@ -251,5 +360,9 @@ export const useAgents = () => {
     updateAgent,
     duplicateAgent,
     deleteAgent,
+    createHarness,
+    updateHarness,
+    duplicateHarness,
+    deleteHarness,
   };
 };

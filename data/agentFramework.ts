@@ -2,6 +2,9 @@ import {
   type AgentSkill,
   type CustomAgent,
   type MCPServer,
+  type OrchestrationHarness,
+  type OrchestratorWorker,
+  type PlannerEffort,
   type PythonTool,
   type SkillCategory,
   type SkillSourceType,
@@ -384,3 +387,219 @@ export function composeAgentSystemPrompt(
 
   return sections.join('\n\n');
 }
+
+// --- MULTI-MODEL ORCHESTRATION HARNESS DEFAULTS & ROUTING PROMPTS ---
+
+export const PLANNER_EFFORT_OPTIONS: Array<{
+  id: PlannerEffort;
+  label: string;
+  summary: string;
+  directive: string;
+}> = [
+  {
+    id: 'high',
+    label: 'High',
+    summary: 'everyday coding and agents',
+    directive:
+      'Produce a thorough, structured execution plan covering architecture, edge cases, interfaces, and concrete verification checks.',
+  },
+  {
+    id: 'medium',
+    label: 'Medium',
+    summary: 'interactive work',
+    directive:
+      'Produce a crisp, concise execution plan optimized for rapid iteration and clear step ordering.',
+  },
+  {
+    id: 'xhigh',
+    label: 'xhigh',
+    summary: 'demanding reasoning',
+    directive:
+      'Perform deep first-principles architectural analysis, enumerate failure modes, compare trade-offs, and produce an exhaustive step-by-step specification with strict verification gates.',
+  },
+];
+
+export const DEFAULT_ORCHESTRATOR_WORKERS: OrchestratorWorker[] = [
+  {
+    id: 'worker-coordinator',
+    name: 'Coordinator',
+    role: 'coordinator',
+    description: 'Maintain the plan, assign ownership, and resolve integration questions.',
+    enabled: true,
+    accent: 'blue',
+  },
+  {
+    id: 'worker-interface',
+    name: 'Interface worker',
+    role: 'interface',
+    description: 'Build UI surfaces, visual layouts, and interactive previews cleanly.',
+    enabled: true,
+    accent: 'emerald',
+  },
+  {
+    id: 'worker-logic',
+    name: 'Logic worker',
+    role: 'logic',
+    description: 'Implement core algorithms, persistence, formatting, and integrations.',
+    enabled: true,
+    accent: 'amber',
+  },
+  {
+    id: 'worker-verifier',
+    name: 'Verifier',
+    role: 'verifier',
+    description: 'Run checks, audit edge cases, and report failures to their owner.',
+    enabled: true,
+    accent: 'rose',
+  },
+];
+
+export const STARTER_HARNESSES: OrchestrationHarness[] = [
+  {
+    id: 'harness-balanced',
+    name: 'Balanced Orchestrator',
+    description: 'High-effort planner paired with a fast executor and dedicated verification review.',
+    plannerModelId: 'gemini-4-hydrogen',
+    executorModelId: 'gemini-3.1-flash-lite',
+    reviewerModelId: 'gemini-4-hydrogen',
+    plannerEffort: 'high',
+    enableReviewPhase: true,
+    workers: DEFAULT_ORCHESTRATOR_WORKERS.map((w) => ({ ...w })),
+    attachedSkillIds: [],
+    systemDirective: '',
+    isBuiltin: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'harness-deep-architect',
+    name: 'Deep Architecture & Review',
+    description: 'Maximum reasoning effort for complex system design, multi-file engineering, and strict audits.',
+    plannerModelId: 'gemini-4-hydrogen',
+    executorModelId: 'gemini-4-hydrogen',
+    reviewerModelId: 'gemini-4-hydrogen',
+    plannerEffort: 'xhigh',
+    enableReviewPhase: true,
+    workers: DEFAULT_ORCHESTRATOR_WORKERS.map((w) => ({ ...w })),
+    attachedSkillIds: [],
+    systemDirective: 'Prioritize edge-case completeness, security boundaries, and concrete verification steps.',
+    isBuiltin: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'harness-fast-loop',
+    name: 'Fast Interactive Loop',
+    description: 'Medium-effort planning with rapid execution and no extra review latency.',
+    plannerModelId: 'gemini-4-hydrogen',
+    executorModelId: 'gemini-3.1-flash-lite',
+    reviewerModelId: 'gemini-3.1-flash-lite',
+    plannerEffort: 'medium',
+    enableReviewPhase: false,
+    workers: DEFAULT_ORCHESTRATOR_WORKERS.map((w) => ({
+      ...w,
+      enabled: w.role !== 'verifier',
+    })),
+    attachedSkillIds: [],
+    systemDirective: '',
+    isBuiltin: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+];
+
+function formatHarnessSkillsBlock(harness: OrchestrationHarness, allSkills: AgentSkill[]): string {
+  const activeSkills = harness.attachedSkillIds
+    .map((id) => allSkills.find((s) => s.id === id))
+    .filter((s): s is AgentSkill => Boolean(s && s.enabled));
+  if (activeSkills.length === 0) return '';
+  return `\n\n## Active Harness Skills\n${activeSkills
+    .map((s) => `### ${s.name} (${s.command})\n${s.instructions}`)
+    .join('\n\n')}`;
+}
+
+export function buildPlannerSystemPrompt(
+  harness: OrchestrationHarness,
+  baseSystemInstruction: string,
+  allSkills: AgentSkill[]
+): string {
+  const effortMeta =
+    PLANNER_EFFORT_OPTIONS.find((e) => e.id === harness.plannerEffort) ||
+    PLANNER_EFFORT_OPTIONS[0];
+  const activeWorkers = harness.workers.filter((w) => w.enabled);
+  const workerLines = activeWorkers
+    .map((w) => `- **${w.name}**: ${w.description}`)
+    .join('\n');
+
+  return `${baseSystemInstruction}
+
+---
+# Orchestrator Stage 1: PLANNER (${effortMeta.label} effort)
+You are the **Planner** in the "${harness.name}" orchestration harness.
+Your job is NOT to write the final verbose answer — your job is to design a crisp, high-signal execution blueprint that the Executor model will carry out.
+
+## Effort Level: ${effortMeta.label} (${effortMeta.summary})
+${effortMeta.directive}
+
+${activeWorkers.length > 0 ? `## Active Worker Roles\nAssign subtasks cleanly across these active roles:\n${workerLines}` : ''}
+${harness.systemDirective?.trim() ? `\n## Orchestration Directive\n${harness.systemDirective.trim()}` : ''}${formatHarnessSkillsBlock(harness, allSkills)}
+
+## Output Format
+Produce a concise, actionable Markdown plan containing:
+1. **Objective & Constraints**
+2. **Architecture / Approach**
+3. **Worker Assignments & Concrete Steps**
+4. **Verification Criteria**`;
+}
+
+export function buildExecutorSystemPrompt(
+  harness: OrchestrationHarness,
+  planMarkdown: string,
+  baseSystemInstruction: string,
+  allSkills: AgentSkill[]
+): string {
+  const activeWorkers = harness.workers
+    .filter((w) => w.enabled && w.role !== 'verifier')
+    .map((w) => `- **${w.name}**: ${w.description}`)
+    .join('\n');
+
+  return `${baseSystemInstruction}
+
+---
+# Orchestrator Stage 2: EXECUTOR
+You are the **Executor** in the "${harness.name}" orchestration harness.
+Execute the Planner's blueprint completely, accurately, and cleanly. Use any connected MCP tools or grounded search context if helpful.
+
+${activeWorkers ? `## Execution Roles to Fulfill\n${activeWorkers}` : ''}
+${harness.systemDirective?.trim() ? `\n## Orchestration Directive\n${harness.systemDirective.trim()}` : ''}${formatHarnessSkillsBlock(harness, allSkills)}
+
+## Approved Execution Plan
+${planMarkdown}
+
+Deliver the complete, high-quality solution directly to the user.`;
+}
+
+export function buildReviewerSystemPrompt(
+  harness: OrchestrationHarness,
+  planMarkdown: string,
+  baseSystemInstruction: string
+): string {
+  const verifierWorker = harness.workers.find((w) => w.role === 'verifier' && w.enabled);
+
+  return `${baseSystemInstruction}
+
+---
+# Orchestrator Stage 3: REVIEWER & VERIFIER
+You are the **Reviewer / Verifier** in the "${harness.name}" orchestration harness.
+${verifierWorker ? `Role focus: ${verifierWorker.description}` : 'Audit the Executor output for accuracy, completeness, and edge cases.'}
+${harness.systemDirective?.trim() ? `\n## Orchestration Directive\n${harness.systemDirective.trim()}` : ''}
+
+## Original Plan
+${planMarkdown}
+
+## Instructions
+1. Critically verify the Executor's draft against the user's request and the Original Plan.
+2. Fix any inaccuracies, missing edge cases, broken code, or formatting flaws directly.
+3. Output the **final, polished, verified response** directly to the user (do not say "As the reviewer, here is the revised draft" — just deliver the verified final answer cleanly).`;
+}
+

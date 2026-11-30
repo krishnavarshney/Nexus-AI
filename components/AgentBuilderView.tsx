@@ -4,13 +4,17 @@ import {
   type CustomAgent,
   type MCPServer,
   type ModelDefinition,
+  type OrchestrationHarness,
   type PythonTool,
   type ReasoningMode,
   type SkillCategory,
   type SkillsShEntry,
   type WorkspaceConnectorId,
 } from '../types';
-import { Globe, ExternalLink, SlidersHorizontal } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Globe, ExternalLink, SlidersHorizontal, Layers, Bot, Sparkles, Plug } from 'lucide-react';
+import { OrchestratorStudio } from './OrchestratorStudio';
+import { DeleteButton, AnimatedCounter } from './ui/rare';
 import {
   WORKSPACE_CONNECTORS,
   SKILL_CATEGORIES,
@@ -34,7 +38,6 @@ import {
   WrenchIcon,
   ZapIcon,
   PlusIcon,
-  TrashIcon,
   CopyIcon,
   CheckIcon,
   SearchIcon,
@@ -56,6 +59,8 @@ interface AgentBuilderViewProps {
   agents: CustomAgent[];
   skills: AgentSkill[];
   activeAgentId: string | null;
+  harnesses: OrchestrationHarness[];
+  activeOrchestratorId: string | null;
   allModels: ModelDefinition[];
   mcpServers: MCPServer[];
   testingServerIds: Set<string>;
@@ -75,6 +80,13 @@ interface AgentBuilderViewProps {
   onUpdateSkill: (id: string, updates: Partial<AgentSkill>) => void;
   onDeleteSkill: (id: string) => void;
   onImportSkillMarkdown: (raw: string, equipToAgentId?: string | null) => AgentSkill;
+  onCreateHarness: (
+    draft: Omit<OrchestrationHarness, 'id' | 'createdAt' | 'updatedAt'>
+  ) => OrchestrationHarness;
+  onUpdateHarness: (id: string, updates: Partial<OrchestrationHarness>) => void;
+  onDuplicateHarness: (id: string) => OrchestrationHarness | null;
+  onDeleteHarness: (id: string) => void;
+  onActivateOrchestratorInChat: (harnessId: string | null, launchToChat?: boolean) => void;
   onAddMcpServer: (name: string, url: string, authHeader?: string) => Promise<void>;
   onTestMcpServer: (serverId: string) => Promise<void>;
   onToggleMcpServer: (serverId: string) => void;
@@ -82,7 +94,7 @@ interface AgentBuilderViewProps {
   onOpenMcpSettings: () => void;
 }
 
-type StudioTab = 'agents' | 'skills' | 'connectors';
+type StudioTab = 'orchestrator' | 'agents' | 'skills' | 'connectors';
 type InstallerTab = 'skills-sh' | 'github' | 'upload' | 'create';
 
 const AVATAR_ICONS: Array<{ id: CustomAgent['avatarIcon']; label: string }> = [
@@ -132,6 +144,8 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
   agents,
   skills,
   activeAgentId,
+  harnesses,
+  activeOrchestratorId,
   allModels,
   mcpServers,
   testingServerIds,
@@ -148,6 +162,11 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
   onUpdateSkill,
   onDeleteSkill,
   onImportSkillMarkdown,
+  onCreateHarness,
+  onUpdateHarness,
+  onDuplicateHarness,
+  onDeleteHarness,
+  onActivateOrchestratorInChat,
   onAddMcpServer,
   onTestMcpServer,
   onToggleMcpServer,
@@ -156,7 +175,7 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
 }) => {
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('agents');
+  const [activeTab, setActiveTab] = useState<StudioTab>('orchestrator');
   const [selectedAgentId, setSelectedAgentId] = useState<string>(
     activeAgentId || agents[0]?.id || ''
   );
@@ -581,92 +600,168 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
 
   return (
     <div className="h-full w-full flex flex-col min-h-0 bg-background text-foreground overflow-hidden">
-      {/* Top Studio Header */}
-      <div className="shrink-0 border-b border-border bg-card/40 px-4 sm:px-6 py-3.5">
-        <div className="max-w-7xl mx-auto flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0">
-                <BotIcon className="w-4 h-4" />
+      {/* Top Studio Header — Mobile-First Adaptive */}
+      <div className="shrink-0 border-b border-border bg-card/50 backdrop-blur-sm px-3.5 sm:px-6 py-3 sm:py-3.5">
+        <div className="max-w-7xl mx-auto flex flex-col gap-3">
+          {/* Row 1: Identity + Primary CTA (always visible, never clipped) */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-foreground text-background flex items-center justify-center shrink-0 shadow-xs">
+                <Layers className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-semibold tracking-tight truncate">
-                  Agent Builder
+                <h1 className="text-sm sm:text-lg font-semibold tracking-tight truncate leading-tight">
+                  Agents & Orchestration
                 </h1>
-                <p className="text-xs text-muted-foreground truncate">
-                  Compose agents with goals, system prompts, installable skills, and live connectors
+                <p className="hidden sm:block text-xs text-muted-foreground truncate mt-0.5">
+                  Model-routed orchestration harnesses, custom agents, installable skills, and live connectors
                 </p>
               </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0">
-            <div className="inline-flex items-center rounded-lg border border-border bg-muted/50 p-1">
-              {(
-                [
-                  { id: 'agents', label: 'Agents', count: agents.length },
-                  { id: 'skills', label: 'Skills', count: skills.length },
-                  { id: 'connectors', label: 'Connectors', count: mcpServers.length + WORKSPACE_CONNECTORS.length },
-                ] as const
-              ).map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`min-h-[36px] px-3 sm:px-3.5 rounded-md text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                      isActive
-                        ? 'bg-background text-foreground shadow-sm border border-border/60'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`text-[11px] px-1.5 py-0.5 rounded ${
-                        isActive ? 'bg-muted text-foreground' : 'bg-background/60 text-muted-foreground'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
             </div>
 
             <button
               type="button"
               onClick={openCreateAgentModal}
-              className="min-h-[40px] px-3.5 rounded-lg bg-foreground text-background hover:opacity-90 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 shrink-0 transition-opacity"
+              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl bg-foreground text-background hover:opacity-90 active:scale-[0.98] text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 shrink-0 transition-all shadow-xs"
             >
               <PlusIcon className="w-4 h-4" />
-              <span>Create Agent</span>
+              <span className="sm:hidden">New Agent</span>
+              <span className="hidden sm:inline">Create Agent</span>
             </button>
+          </div>
+
+          {/* Row 2: Full-width 4-column segmented control on mobile, sleek inline pill bar on sm+ */}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Agents & Orchestration sections"
+              className="grid grid-cols-4 sm:inline-flex w-full sm:w-auto items-center rounded-xl border border-border bg-muted/60 p-1 gap-0.5 sm:gap-1"
+            >
+              {(
+                [
+                  {
+                    id: 'orchestrator',
+                    label: 'Orchestrator',
+                    shortLabel: 'Orchestrate',
+                    count: harnesses.length,
+                    icon: Layers,
+                  },
+                  {
+                    id: 'agents',
+                    label: 'Agents',
+                    shortLabel: 'Agents',
+                    count: agents.length,
+                    icon: Bot,
+                  },
+                  {
+                    id: 'skills',
+                    label: 'Skills',
+                    shortLabel: 'Skills',
+                    count: skills.length,
+                    icon: Sparkles,
+                  },
+                  {
+                    id: 'connectors',
+                    label: 'Connectors',
+                    shortLabel: 'Connect',
+                    count: mcpServers.length + WORKSPACE_CONNECTORS.length,
+                    icon: Plug,
+                  },
+                ] as const
+              ).map((tab) => {
+                const isActive = activeTab === tab.id;
+                const IconComponent = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative min-h-[48px] sm:min-h-[36px] px-1.5 sm:px-3.5 py-1.5 sm:py-0 rounded-lg text-[11px] sm:text-sm font-medium transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 whitespace-nowrap select-none ${
+                      isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="studio-active-tab"
+                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                        className="absolute inset-0 rounded-lg bg-background shadow-sm border border-border/70"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center justify-center">
+                      <IconComponent className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      {tab.id === 'orchestrator' && activeOrchestratorId && (
+                        <span
+                          className="sm:hidden absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-background"
+                          title="Active in Chat"
+                        />
+                      )}
+                    </span>
+                    <span className="relative z-10 sm:hidden leading-none tracking-tight">
+                      {tab.shortLabel}
+                    </span>
+                    <span className="relative z-10 hidden sm:inline">{tab.label}</span>
+                    {tab.id === 'orchestrator' && activeOrchestratorId && (
+                      <span
+                        className="relative z-10 hidden sm:inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                        title="Active in Chat"
+                      />
+                    )}
+                    <span
+                      className={`relative z-10 hidden sm:inline-flex items-center justify-center text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                        isActive ? 'bg-muted text-foreground' : 'bg-background/60 text-muted-foreground'
+                      }`}
+                    >
+                      <AnimatedCounter value={tab.count} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
       {/* Main Content Area */}
       <div className="flex-1 min-h-0 overflow-hidden">
+        {/* ================= TAB 0: ORCHESTRATOR HARNESS STUDIO ================= */}
+        {activeTab === 'orchestrator' && (
+          <OrchestratorStudio
+            harnesses={harnesses}
+            activeOrchestratorId={activeOrchestratorId}
+            allModels={allModels}
+            skills={skills}
+            onCreateHarness={onCreateHarness}
+            onUpdateHarness={onUpdateHarness}
+            onDuplicateHarness={onDuplicateHarness}
+            onDeleteHarness={onDeleteHarness}
+            onActivateInChat={onActivateOrchestratorInChat}
+            onNavigateToSkills={() => setActiveTab('skills')}
+          />
+        )}
         {/* ================= TAB 1: AGENTS STUDIO ================= */}
         {activeTab === 'agents' && (
           <div className="h-full max-w-7xl mx-auto flex flex-col lg:flex-row min-h-0">
-            {/* Left Agent Directory */}
-            <aside className="shrink-0 lg:w-72 border-b lg:border-b-0 lg:border-r border-border bg-card/20 flex flex-col min-h-0 max-h-48 lg:max-h-none">
+            {/* Desktop Left Agent Directory Rail (lg+) */}
+            <aside className="hidden lg:flex lg:w-72 shrink-0 border-r border-border bg-card/20 flex-col min-h-0">
               <div className="px-4 py-3 border-b border-border/60 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Your Agents ({agents.length})
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1.5">
+                  <span>Your Agents</span>
+                  <span className="px-1.5 py-0.5 rounded bg-muted text-foreground text-[10px] font-mono">
+                    <AnimatedCounter value={agents.length} />
+                  </span>
                 </span>
                 <button
                   type="button"
                   onClick={openCreateAgentModal}
-                  className="min-h-[32px] px-2.5 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1"
+                  className="min-h-[32px] px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1"
                 >
                   <PlusIcon className="w-3.5 h-3.5" />
                   New
                 </button>
               </div>
-              <div className="flex-1 min-h-0 overflow-y-auto scroll-pane p-2 space-y-1">
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-pane p-2.5 space-y-1.5">
                 {agents.map((agent) => {
                   const isSelected = selectedAgent?.id === agent.id;
                   const equippedCount = agent.skillIds.filter((id) =>
@@ -683,7 +778,7 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                       key={agent.id}
                       type="button"
                       onClick={() => setSelectedAgentId(agent.id)}
-                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-2.5 min-h-[52px] ${
+                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-2.5 min-h-[56px] ${
                         isSelected
                           ? 'bg-card border-foreground/25 shadow-sm'
                           : 'bg-transparent border-transparent hover:bg-muted/50'
@@ -722,8 +817,83 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
               </div>
             </aside>
 
-            {/* Right Agent Configuration Workspace */}
-            <main className="flex-1 min-h-0 overflow-y-auto scroll-pane p-4 sm:p-6">
+            {/* Main Agent Configuration Workspace (single unified vertical scroll on mobile) */}
+            <main className="flex-1 min-h-0 overflow-y-auto scroll-pane p-3.5 sm:p-6">
+              {/* Mobile / Tablet Horizontal Snap-Scroll Agent Switcher Strip (< lg) */}
+              {agents.length > 0 && (
+                <div className="lg:hidden mb-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1.5">
+                      <span>Your Agents</span>
+                      <span className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px]">
+                        <AnimatedCounter value={agents.length} />
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openCreateAgentModal}
+                      className="min-h-[34px] px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium inline-flex items-center gap-1 shadow-2xs"
+                    >
+                      <PlusIcon className="w-3.5 h-3.5" />
+                      New
+                    </button>
+                  </div>
+
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-3.5 px-3.5 pb-1">
+                    {agents.map((agent) => {
+                      const isSelected = selectedAgent?.id === agent.id;
+                      const equippedCount = agent.skillIds.filter((id) =>
+                        skills.some((s) => s.id === id && s.enabled)
+                      ).length;
+                      const connectorCount =
+                        agent.connectors.workspaceConnectors.length +
+                        (agent.connectors.bindAllActiveMcp
+                          ? onlineMcpCount
+                          : agent.connectors.mcpServerIds.length) +
+                        agent.connectors.pythonToolIds.length;
+                      return (
+                        <button
+                          key={agent.id}
+                          type="button"
+                          onClick={() => setSelectedAgentId(agent.id)}
+                          className={`snap-start shrink-0 w-[235px] sm:w-[260px] text-left p-3 rounded-2xl border transition-all flex items-start gap-2.5 ${
+                            isSelected
+                              ? 'bg-card border-foreground/30 shadow-sm ring-1 ring-foreground/10'
+                              : 'bg-card/60 border-border/70 hover:bg-muted/50'
+                          }`}
+                        >
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                              isSelected
+                                ? 'bg-foreground text-background border-foreground'
+                                : 'bg-muted text-foreground border-border'
+                            }`}
+                          >
+                            {renderAvatarIcon(agent.avatarIcon, 'w-4 h-4')}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-semibold truncate">{agent.name}</span>
+                              {activeAgentId === agent.id && (
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Active in Chat" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                              {agent.tagline || agent.goal}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-1.5 text-[10px] text-muted-foreground">
+                              <span>{equippedCount} skill{equippedCount === 1 ? '' : 's'}</span>
+                              <span>·</span>
+                              <span>{connectorCount} conn</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {!selectedAgent ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8">
                   <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mb-4">
@@ -736,70 +906,69 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                   <button
                     type="button"
                     onClick={openCreateAgentModal}
-                    className="mt-5 min-h-[44px] px-4 rounded-lg bg-foreground text-background text-sm font-medium inline-flex items-center gap-2"
+                    className="mt-5 min-h-[44px] px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-2"
                   >
                     <PlusIcon className="w-4 h-4" />
                     Create Your First Agent
                   </button>
                 </div>
               ) : (
-                <div className="max-w-4xl mx-auto space-y-5 pb-8">
+                <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5 pb-10">
                   {/* Agent Identity & Launch Bar */}
-                  <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                  <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-2xs">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
                       <div className="flex items-start gap-3 flex-1 min-w-0">
-                        <div className="w-11 h-11 rounded-xl bg-foreground text-background flex items-center justify-center shrink-0">
+                        <div className="w-11 h-11 rounded-xl bg-foreground text-background flex items-center justify-center shrink-0 shadow-xs">
                           {renderAvatarIcon(selectedAgent.avatarIcon, 'w-5 h-5')}
                         </div>
-                        <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex-1 min-w-0 space-y-1">
                           <input
                             type="text"
                             value={selectedAgent.name}
                             onChange={(e) => onUpdateAgent(selectedAgent.id, { name: e.target.value })}
                             placeholder="Agent name"
-                            className="w-full bg-transparent text-lg font-semibold tracking-tight focus:outline-none border-b border-transparent focus:border-border pb-0.5"
+                            className="w-full bg-transparent text-base sm:text-lg font-semibold tracking-tight focus:outline-none border-b border-transparent focus:border-border pb-0.5"
                           />
-                          <input
-                            type="text"
+                          <textarea
+                            rows={2}
                             value={selectedAgent.tagline}
                             onChange={(e) => onUpdateAgent(selectedAgent.id, { tagline: e.target.value })}
                             placeholder="Short role or specialty tagline..."
-                            className="w-full bg-transparent text-xs sm:text-sm text-muted-foreground focus:outline-none border-b border-transparent focus:border-border pb-0.5"
+                            className="w-full bg-transparent text-xs sm:text-sm text-muted-foreground leading-snug focus:outline-none border-b border-transparent focus:border-border resize-none"
                           />
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onLaunchAgent(selectedAgent)}
+                          className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4 rounded-xl bg-foreground text-background hover:opacity-90 active:scale-[0.99] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all shadow-xs"
+                        >
+                          <PlayIcon className="w-3.5 h-3.5" />
+                          <span>Launch Agent</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
                             const copy = onDuplicateAgent(selectedAgent.id);
                             if (copy) setSelectedAgentId(copy.id);
                           }}
-                          className="min-h-[40px] px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1.5"
+                          className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-0 sm:px-3 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
                           title="Duplicate agent"
+                          aria-label="Duplicate agent"
                         >
-                          <CopyIcon className="w-3.5 h-3.5" />
+                          <CopyIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           <span className="hidden sm:inline">Duplicate</span>
                         </button>
                         {agents.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteAgent(selectedAgent.id)}
-                            className="min-h-[40px] px-3 rounded-lg border border-border bg-background hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-                            title="Delete agent"
-                          >
-                            <TrashIcon className="w-3.5 h-3.5" />
-                          </button>
+                          <DeleteButton
+                            variant="icon"
+                            size="md"
+                            ariaLabel={`Delete ${selectedAgent.name}`}
+                            onConfirm={() => onDeleteAgent(selectedAgent.id)}
+                          />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => onLaunchAgent(selectedAgent)}
-                          className="min-h-[40px] px-4 rounded-lg bg-foreground text-background hover:opacity-90 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-opacity"
-                        >
-                          <PlayIcon className="w-3.5 h-3.5" />
-                          Launch Agent
-                        </button>
                       </div>
                     </div>
 
@@ -1313,14 +1482,14 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                   )}
                 </div>
 
-                {/* Installer Source Tabs */}
-                <div className="px-4 sm:px-5 pt-3 border-b border-border/60 flex items-center gap-1 overflow-x-auto">
+                {/* Installer Source Tabs — 2x2 grid on mobile, inline underline tabs on sm+ */}
+                <div className="p-3 sm:px-5 sm:pt-3 sm:pb-0 border-b border-border/60 grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-1">
                   {(
                     [
-                      { id: 'skills-sh', label: 'Find on skills.sh', icon: <SearchIcon className="w-3.5 h-3.5" /> },
-                      { id: 'github', label: 'GitHub URL / CLI', icon: <GitHubIcon className="w-3.5 h-3.5" /> },
-                      { id: 'upload', label: 'Upload ZIP / SKILL.md / URL', icon: <UploadIcon className="w-3.5 h-3.5" /> },
-                      { id: 'create', label: 'Create Custom', icon: <PlusIcon className="w-3.5 h-3.5" /> },
+                      { id: 'skills-sh', label: 'Find on skills.sh', shortLabel: 'skills.sh', icon: <SearchIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'github', label: 'GitHub URL / CLI', shortLabel: 'GitHub / CLI', icon: <GitHubIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'upload', label: 'Upload ZIP / SKILL.md / URL', shortLabel: 'Upload / URL', icon: <UploadIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'create', label: 'Create Custom', shortLabel: 'Create New', icon: <PlusIcon className="w-3.5 h-3.5 shrink-0" /> },
                     ] as const
                   ).map((t) => {
                     const active = installerTab === t.id;
@@ -1329,14 +1498,15 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setInstallerTab(t.id)}
-                        className={`min-h-[40px] px-3.5 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap ${
+                        className={`min-h-[40px] px-3 sm:px-3.5 rounded-xl sm:rounded-none text-xs sm:text-sm font-medium inline-flex items-center justify-center sm:justify-start gap-1.5 border sm:border-0 sm:border-b-2 transition-colors whitespace-nowrap ${
                           active
-                            ? 'border-foreground text-foreground'
-                            : 'border-transparent text-muted-foreground hover:text-foreground'
+                            ? 'border-foreground bg-foreground text-background sm:bg-transparent sm:text-foreground sm:border-foreground'
+                            : 'border-border bg-background sm:bg-transparent sm:border-transparent text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         {t.icon}
-                        <span>{t.label}</span>
+                        <span className="sm:hidden">{t.shortLabel}</span>
+                        <span className="hidden sm:inline">{t.label}</span>
                       </button>
                     );
                   })}
@@ -1949,14 +2119,12 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                               >
                                 <DownloadIcon className="w-3.5 h-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteSkill(skill.id)}
-                                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg border border-border bg-background hover:bg-red-500/10 text-muted-foreground hover:text-red-500"
-                                title="Remove skill"
-                              >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                              </button>
+                              <DeleteButton
+                                variant="icon"
+                                size="sm"
+                                ariaLabel={`Remove ${skill.name}`}
+                                onConfirm={() => onDeleteSkill(skill.id)}
+                              />
                             </div>
                           </div>
                         </div>
@@ -2110,14 +2278,12 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                               >
                                 {srv.enabled === false ? 'Enable' : 'Disable'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteMcpServer(srv.id)}
-                                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-border bg-background hover:bg-red-500/10 hover:text-red-500"
-                                title="Delete MCP connector"
-                              >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                              </button>
+                              <DeleteButton
+                                variant="icon"
+                                size="sm"
+                                ariaLabel={`Delete ${srv.name}`}
+                                onConfirm={() => onDeleteMcpServer(srv.id)}
+                              />
                             </div>
                           </div>
 
