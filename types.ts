@@ -283,14 +283,24 @@ export interface MCPTool {
   transport?: MCPTransportType;
 }
 
+export interface MCPOAuthState {
+  grantId?: string;
+  authorized?: boolean;
+  expiresAt?: number;
+  authorizationServer?: string;
+  resourceName?: string;
+  supportsDynamicRegistration?: boolean;
+}
+
 export interface MCPServer {
   id: string;
   name: string;
   url: string;
-  status: 'online' | 'offline' | 'untested';
+  status: 'online' | 'offline' | 'untested' | 'auth_required';
   enabled?: boolean;
   transport?: MCPTransportType;
   authHeader?: string;
+  oauth?: MCPOAuthState;
   toolCount?: number;
   tools?: MCPTool[];
   lastSyncedAt?: number;

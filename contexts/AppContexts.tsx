@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, createContext, useContext, type ReactNode } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import {
   type ToastMessage,
   type Theme,
@@ -11,110 +11,12 @@ import {
   type UIFont,
   type ModelIconStyle,
 } from '../types';
-import { CheckCircle2, InfoIcon, XCircle, XIcon } from '../components/Icons';
 import { formatErrorMessage } from '../lib/utils';
-
-const simpleUuid = () => `id-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+import { Toaster } from '../components/ui/sonner';
 
 // ===============================================
-// 1. Toast Context
+// 1. Toast Context (powered by shadcn Sonner)
 // ===============================================
-
-const TOAST_DURATION = 4800;
-
-const Toast: React.FC<{ message: ToastMessage; onDismiss: (id: string) => void }> = ({
-  message,
-  onDismiss,
-}) => {
-  const [isPaused, setIsPaused] = useState(false);
-  const dismiss = useCallback(() => onDismiss(message.id), [message.id, onDismiss]);
-
-  useEffect(() => {
-    if (isPaused) return;
-    const timer = setTimeout(() => dismiss(), TOAST_DURATION);
-    return () => clearTimeout(timer);
-  }, [dismiss, isPaused]);
-
-  const icons: Record<ToastMessage['type'], ReactNode> = {
-    success: <CheckCircle2 className="w-4 h-4 text-emerald-500" />,
-    info: <InfoIcon className="w-4 h-4 text-foreground" />,
-    warning: <InfoIcon className="w-4 h-4 text-amber-500" />,
-    error: <XCircle className="w-4 h-4 text-red-500" />,
-  };
-
-  const borderAccent: Record<ToastMessage['type'], string> = {
-    success: 'border-emerald-500/25',
-    info: 'border-border',
-    warning: 'border-amber-500/30',
-    error: 'border-red-500/35',
-  };
-
-  const cleanMessage =
-    message.type === 'error' ? formatErrorMessage(message.message) : message.message;
-
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: -16, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -12, scale: 0.96 }}
-      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      className={`pointer-events-auto relative flex items-start gap-2.5 w-full sm:w-[360px] max-w-full bg-card/95 backdrop-blur-md text-card-foreground border ${borderAccent[message.type]} rounded-xl shadow-xl px-3.5 py-3 overflow-hidden`}
-      role={message.type === 'error' ? 'alert' : 'status'}
-      aria-live="polite"
-    >
-      <div className="flex-shrink-0 mt-0.5">{message.icon || icons[message.type]}</div>
-      <div className="flex-1 min-w-0 pr-5">
-        <p className="text-xs sm:text-[13px] font-medium leading-snug break-words">{cleanMessage}</p>
-        {message.onClick && (
-          <button
-            type="button"
-            onClick={() => {
-              message.onClick?.();
-              dismiss();
-            }}
-            className="mt-1.5 inline-flex items-center text-xs font-semibold text-foreground underline underline-offset-2 hover:opacity-80"
-          >
-            {message.actionLabel || 'Undo'}
-          </button>
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          dismiss();
-        }}
-        className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-        aria-label="Dismiss notification"
-      >
-        <XIcon className="w-3.5 h-3.5" />
-      </button>
-      <div
-        className="absolute bottom-0 left-0 h-[2px] bg-foreground/25"
-        style={{
-          animation: `toast-progress ${TOAST_DURATION}ms linear forwards`,
-          animationPlayState: isPaused ? 'paused' : 'running',
-        }}
-      />
-    </motion.div>
-  );
-};
-
-const ToastContainer: React.FC<{ toasts: ToastMessage[]; onDismiss: (id: string) => void }> = ({
-  toasts,
-  onDismiss,
-}) => (
-  <div className="fixed top-3 inset-x-3 sm:inset-x-auto sm:top-4 sm:right-4 z-[100] flex flex-col items-center sm:items-end space-y-2 pointer-events-none pt-safe">
-    <AnimatePresence>
-      {toasts.map((toast) => (
-        <Toast key={toast.id} message={toast} onDismiss={onDismiss} />
-      ))}
-    </AnimatePresence>
-  </div>
-);
 
 export interface ToastContextType {
   showToast: (options: Omit<ToastMessage, 'id'>) => void;
@@ -123,19 +25,60 @@ export interface ToastContextType {
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const showToast = useCallback((options: Omit<ToastMessage, 'id'>) => {
-    setToasts((prev) => [...prev.slice(-3), { id: simpleUuid(), ...options }]);
-  }, []);
-  const dismissToast = useCallback(
-    (id: string) => setToasts((prev) => prev.filter((t) => t.id !== id)),
-    []
+  const [resolvedDark, setResolvedDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
   );
+
+  useEffect(() => {
+    const syncTheme = () => {
+      setResolvedDark(document.documentElement.classList.contains('dark'));
+    };
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const showToast = useCallback((options: Omit<ToastMessage, 'id'>) => {
+    const cleanMessage =
+      options.type === 'error' ? formatErrorMessage(options.message) : options.message;
+
+    const sonnerOptions = {
+      duration: 4500,
+      icon: options.icon,
+      action: options.onClick
+        ? {
+            label: options.actionLabel || 'Undo',
+            onClick: () => options.onClick?.(),
+          }
+        : undefined,
+    };
+
+    switch (options.type) {
+      case 'success':
+        toast.success(cleanMessage, sonnerOptions);
+        break;
+      case 'error':
+        toast.error(cleanMessage, sonnerOptions);
+        break;
+      case 'warning':
+        toast.warning(cleanMessage, sonnerOptions);
+        break;
+      default:
+        toast(cleanMessage, sonnerOptions);
+        break;
+    }
+  }, []);
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <Toaster
+        position="top-right"
+        theme={resolvedDark ? 'dark' : 'light'}
+        richColors
+        closeButton
+      />
     </ToastContext.Provider>
   );
 };

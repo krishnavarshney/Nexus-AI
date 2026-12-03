@@ -1,9 +1,17 @@
-
-import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { XIcon, CodeIcon } from './Icons';
-import { modalOverlayVariants, slideInPanelVariants } from '../lib/variants';
+import React, { useMemo, useState } from 'react';
 import DOMPurify from 'dompurify';
+import { Monitor, Tablet, Smartphone, Download } from 'lucide-react';
+import { CodeIcon } from './Icons';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from './ui/sheet';
+import { Button } from './ui/button';
+import { ButtonGroup } from './ui/button-group';
+import { CopyButton } from './ui/animate-ui';
 
 interface HtmlPreviewPanelProps {
   isOpen: boolean;
@@ -11,54 +19,120 @@ interface HtmlPreviewPanelProps {
   htmlContent: string;
 }
 
-export const HtmlPreviewPanel: React.FC<HtmlPreviewPanelProps> = ({ isOpen, onClose, htmlContent }) => {
-    const sanitizedHtml = DOMPurify.sanitize(htmlContent, {
-        ADD_TAGS: ['iframe'], 
-        ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'scrolling'] 
-    });
+type ViewportSize = 'desktop' | 'tablet' | 'mobile';
 
-    return (
-        <AnimatePresence>
-            {isOpen && (
-                <motion.div 
-                    className="fixed inset-0 bg-black/30 z-40" 
-                    onClick={onClose}
-                    variants={modalOverlayVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
+const VIEWPORT_WIDTH: Record<ViewportSize, string> = {
+  desktop: 'w-full',
+  tablet: 'w-[768px] max-w-full',
+  mobile: 'w-[390px] max-w-full',
+};
+
+export const HtmlPreviewPanel: React.FC<HtmlPreviewPanelProps> = ({
+  isOpen,
+  onClose,
+  htmlContent,
+}) => {
+  const [viewport, setViewport] = useState<ViewportSize>('desktop');
+
+  // Sanitize HTML strictly without permitting nested iframes; sandboxed without allow-same-origin
+  const sanitizedHtml = useMemo(
+    () =>
+      DOMPurify.sanitize(htmlContent || '', {
+        FORBID_TAGS: ['iframe', 'object', 'embed'],
+      }),
+    [htmlContent]
+  );
+
+  const handleDownloadHtml = () => {
+    const blob = new Blob([sanitizedHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nexus-preview.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Sheet
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent side="right" className="sm:max-w-3xl p-0 gap-0">
+        <SheetHeader className="pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <SheetTitle className="flex items-center gap-2">
+                <CodeIcon className="w-4 h-4 text-primary" />
+                Sandboxed HTML Preview
+              </SheetTitle>
+              <SheetDescription>
+                Isolated preview with script sandbox and responsive viewport testing.
+              </SheetDescription>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <ButtonGroup aria-label="Preview viewport width">
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant={viewport === 'desktop' ? 'secondary' : 'outline'}
+                  onClick={() => setViewport('desktop')}
+                  aria-label="Desktop viewport"
                 >
-                    <motion.div 
-                        className="fixed top-0 right-0 h-full w-full sm:max-w-md bg-background border-l border-border shadow-2xl flex flex-col"
-                        onClick={e => e.stopPropagation()}
-                        variants={slideInPanelVariants}
-                        initial="initial"
-                        animate="animate"
-                        exit="exit"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="html-preview-title"
-                    >
-                        <div className="flex justify-between items-center p-4 border-b border-border flex-shrink-0">
-                            <h2 id="html-preview-title" className="text-lg font-semibold text-foreground flex items-center gap-2">
-                                <CodeIcon className="w-5 h-5"/>
-                                HTML Preview
-                            </h2>
-                            <button onClick={onClose} className="p-1.5 rounded-full hover:bg-accent" aria-label="Close HTML preview">
-                                <XIcon className="w-5 h-5 text-muted-foreground"/>
-                            </button>
-                        </div>
-                        <div className="flex-1 bg-white">
-                            <iframe
-                                srcDoc={sanitizedHtml}
-                                title="HTML Preview"
-                                className="w-full h-full border-none"
-                                sandbox="allow-scripts"
-                            />
-                        </div>
-                    </motion.div>
-                </motion.div>
-            )}
-        </AnimatePresence>
-    );
+                  <Monitor className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant={viewport === 'tablet' ? 'secondary' : 'outline'}
+                  onClick={() => setViewport('tablet')}
+                  aria-label="Tablet viewport"
+                >
+                  <Tablet className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant={viewport === 'mobile' ? 'secondary' : 'outline'}
+                  onClick={() => setViewport('mobile')}
+                  aria-label="Mobile viewport"
+                >
+                  <Smartphone className="size-3.5" />
+                </Button>
+              </ButtonGroup>
+
+              <CopyButton content={htmlContent} variant="outline" size="icon-xs" />
+
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                onClick={handleDownloadHtml}
+                aria-label="Download HTML file"
+              >
+                <Download className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </SheetHeader>
+
+        <div className="flex-1 bg-muted/40 p-3 flex justify-center overflow-auto">
+          <div
+            className={`${VIEWPORT_WIDTH[viewport]} h-full bg-white rounded-lg border border-border shadow-sm overflow-hidden transition-[width] duration-200`}
+          >
+            <iframe
+              srcDoc={sanitizedHtml}
+              title="HTML Preview"
+              className="w-full h-full border-none"
+              sandbox="allow-scripts"
+            />
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 };

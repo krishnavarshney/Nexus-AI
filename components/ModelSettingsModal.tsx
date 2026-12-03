@@ -1,7 +1,21 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import ReactDOM from 'react-dom';
 import { type ModelConfig } from '../types';
-import { XIcon, RefreshCwIcon } from './Icons';
+import { RefreshCwIcon } from './Icons';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog';
+import { Button } from './ui/button';
+import { Slider } from './ui/slider';
+import { Textarea } from './ui/textarea';
+import { Separator } from './ui/separator';
+import { Badge } from './ui/badge';
+import { Field, FieldDescription, FieldLabel } from './ui/field';
+import { AnimatedSegmentedControl } from './ui/animate-ui';
 
 interface ModelSettingsModalProps {
   isOpen: boolean;
@@ -10,10 +24,10 @@ interface ModelSettingsModalProps {
   onSave: (newConfig: ModelConfig) => void;
 }
 
-type PresetId = 'precise' | 'balanced' | 'creative';
+type PresetId = 'precise' | 'balanced' | 'creative' | 'custom';
 
 const PRESETS: Array<{
-  id: PresetId;
+  id: Exclude<PresetId, 'custom'>;
   label: string;
   temperature: number;
   topP: number;
@@ -58,47 +72,36 @@ const ParameterSlider: React.FC<ParameterSliderProps> = ({
   maxLabel,
 }) => {
   const clamped = Math.min(max, Math.max(min, value));
-  const percent = ((clamped - min) / (max - min)) * 100;
 
   return (
-    <div className="space-y-2">
+    <Field className="gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-[13.5px] font-medium text-foreground">
+        <FieldLabel htmlFor={id} className="text-[13.5px]">
           {label}
-        </label>
-        <span className="font-mono text-[13px] font-semibold text-foreground tabular-nums">
+        </FieldLabel>
+        <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
           {formatValue(clamped)}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground leading-relaxed -mt-1">{description}</p>
-      <div className="relative flex items-center h-7 select-none">
-        <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden pointer-events-none">
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-75"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-        <div
-          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-primary ring-[3px] ring-card shadow-sm pointer-events-none transition-[left] duration-75"
-          style={{ left: `${percent}%` }}
-          aria-hidden="true"
-        />
-        <input
+      <FieldDescription className="-mt-1">{description}</FieldDescription>
+      <div className="py-1.5">
+        <Slider
           id={id}
-          type="range"
           min={min}
           max={max}
           step={step}
-          value={clamped}
-          onChange={(e) => onChange(parseFloat(e.target.value))}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          value={[clamped]}
+          onValueChange={(vals) => {
+            if (typeof vals[0] === 'number') onChange(vals[0]);
+          }}
+          aria-label={label}
         />
       </div>
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground/75 tabular-nums -mt-1">
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground/80 tabular-nums -mt-1">
         <span>{minLabel}</span>
         <span>{maxLabel}</span>
       </div>
-    </div>
+    </Field>
   );
 };
 
@@ -114,26 +117,19 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({
     setCurrentConfig(config);
   }, [config, isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  const activePreset = useMemo<PresetId | null>(() => {
+  const activePreset = useMemo<PresetId>(() => {
     const match = PRESETS.find(
       (p) =>
         Math.abs(p.temperature - currentConfig.temperature) < 0.005 &&
         Math.abs(p.topP - currentConfig.topP) < 0.005 &&
         p.topK === currentConfig.topK
     );
-    return match ? match.id : null;
+    return match ? match.id : 'custom';
   }, [currentConfig.temperature, currentConfig.topP, currentConfig.topK]);
 
-  const handleApplyPreset = (preset: (typeof PRESETS)[number]) => {
+  const handleApplyPreset = (presetId: Exclude<PresetId, 'custom'>) => {
+    const preset = PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
     setCurrentConfig((prev) => ({
       ...prev,
       temperature: preset.temperature,
@@ -149,84 +145,43 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({
     }));
   };
 
-  const handleSave = () => {
-    onSave(currentConfig);
-  };
-
-  if (!isOpen) return null;
-
   const instructionLength = currentConfig.systemInstruction.length;
 
-  return ReactDOM.createPortal(
-    <div
-      className="fixed inset-0 bg-black/55 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="model-settings-title"
+  return (
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="bg-card text-card-foreground border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-[500px] flex flex-col max-h-[88dvh] overflow-hidden"
-      >
-        {/* Mobile grab affordance */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 flex-shrink-0" aria-hidden="true">
-          <div className="w-9 h-1 rounded-full bg-border" />
-        </div>
+      <DialogContent className="max-w-[520px] p-0 gap-0 overflow-hidden max-h-[88dvh] flex flex-col">
+        <DialogHeader className="px-5 py-4 border-b border-border/80">
+          <DialogTitle>Model Parameters</DialogTitle>
+          <DialogDescription>
+            Tune response creativity, sampling thresholds, and system behavior.
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Header */}
-        <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/80 flex-shrink-0">
-          <div className="min-w-0">
-            <h2 id="model-settings-title" className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
-              Model Parameters
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Tune response creativity, sampling, and system behavior.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close model parameters"
-            className="w-9 h-9 -mr-1 -mt-0.5 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          >
-            <XIcon className="w-4 h-4" />
-          </button>
-        </header>
-
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
-          {/* Quick Presets */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5 scroll-pane">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Sampling preset</span>
-              {!activePreset && (
-                <span className="text-xs text-muted-foreground/80">Custom</span>
+              {activePreset === 'custom' && (
+                <Badge variant="outline" className="text-[11px]">
+                  Custom
+                </Badge>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-muted/70 border border-border/60">
-              {PRESETS.map((preset) => {
-                const isSelected = activePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleApplyPreset(preset)}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+            <AnimatedSegmentedControl
+              layoutId="model-preset-pill"
+              value={activePreset === 'custom' ? ('balanced' as Exclude<PresetId, 'custom'>) : activePreset}
+              onChange={(val) => handleApplyPreset(val)}
+              options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+              className="w-full grid grid-cols-3"
+            />
           </div>
 
-          {/* Sliders */}
-          <div className="space-y-5">
+          <div className="space-y-4">
             <ParameterSlider
               id="param-temperature"
               label="Temperature"
@@ -241,7 +196,7 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({
               maxLabel="1.50 · Exploratory"
             />
 
-            <div className="h-px bg-border/60" aria-hidden="true" />
+            <Separator />
 
             <ParameterSlider
               id="param-top-p"
@@ -257,7 +212,7 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({
               maxLabel="1.00"
             />
 
-            <div className="h-px bg-border/60" aria-hidden="true" />
+            <Separator />
 
             <ParameterSlider
               id="param-top-k"
@@ -274,71 +229,56 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({
             />
           </div>
 
-          <div className="h-px bg-border/60" aria-hidden="true" />
+          <Separator />
 
-          {/* System Instruction */}
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label htmlFor="param-system-instruction" className="text-[13.5px] font-medium text-foreground">
+          <Field>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="param-system-instruction" className="text-[13.5px]">
                 System Instruction
-              </label>
-              <div className="flex items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
+              </FieldLabel>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
                 <span>{instructionLength} chars</span>
                 {instructionLength > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentConfig((prev) => ({ ...prev, systemInstruction: '' }))}
-                      className="text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      Clear
-                    </button>
-                  </>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCurrentConfig((prev) => ({ ...prev, systemInstruction: '' }))}
+                    className="h-6 px-2 text-xs"
+                  >
+                    Clear
+                  </Button>
                 )}
               </div>
             </div>
-            <textarea
+            <Textarea
               id="param-system-instruction"
               value={currentConfig.systemInstruction}
-              onChange={(e) => setCurrentConfig((prev) => ({ ...prev, systemInstruction: e.target.value }))}
+              onChange={(e) =>
+                setCurrentConfig((prev) => ({ ...prev, systemInstruction: e.target.value }))
+              }
               placeholder="Define the assistant's role, tone, formatting rules, or constraints..."
-              className="w-full bg-background border border-border/90 rounded-xl px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:border-primary/70 focus:ring-2 focus:ring-primary/15 focus:outline-none resize-none min-h-[124px] transition-colors"
+              className="min-h-[120px] resize-none leading-relaxed"
               rows={5}
             />
-          </div>
+          </Field>
         </div>
 
-        {/* Footer */}
-        <footer className="flex items-center justify-between gap-3 px-5 py-3.5 bg-muted/30 border-t border-border/80 flex-shrink-0 pb-safe">
-          <button
-            type="button"
-            onClick={handleResetSampling}
-            className="min-h-[40px] px-2.5 -ml-2 inline-flex items-center gap-1.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors whitespace-nowrap"
-          >
+        <DialogFooter className="flex-row items-center justify-between sm:justify-between border-t border-border/80 bg-muted/25 px-5 py-3.5">
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSampling}>
             <RefreshCwIcon className="w-3.5 h-3.5" />
             <span>Reset</span>
-          </button>
-
+          </Button>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[40px] px-4 rounded-xl text-sm font-medium border border-border bg-background hover:bg-muted text-foreground transition-colors whitespace-nowrap"
-            >
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="min-h-[40px] px-4 rounded-xl text-sm font-medium bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs transition-colors active:scale-[0.98] whitespace-nowrap"
-            >
+            </Button>
+            <Button type="button" size="sm" onClick={() => onSave(currentConfig)}>
               Save Changes
-            </button>
+            </Button>
           </div>
-        </footer>
-      </div>
-    </div>,
-    document.body
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

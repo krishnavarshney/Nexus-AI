@@ -6,24 +6,24 @@ const simpleUuid = () => `id-${Date.now()}-${Math.random().toString(36).substrin
 
 export const useAutomations = () => {
     const { showToast } = useToast();
-    const [workflows, setWorkflows] = useState<AutomationWorkflow[]>([]);
-
-    useEffect(() => {
+    const [workflows, setWorkflows] = useState<AutomationWorkflow[]>(() => {
         try {
             const saved = localStorage.getItem('automationWorkflows');
             if (saved) {
-                setWorkflows(JSON.parse(saved));
+                const parsed = JSON.parse(saved);
+                if (Array.isArray(parsed)) return parsed;
             }
         } catch (e) {
-            console.error("Failed to load automation workflows", e);
+            console.error('Failed to load automation workflows', e);
         }
-    }, []);
+        return [];
+    });
 
     useEffect(() => {
         try {
             localStorage.setItem('automationWorkflows', JSON.stringify(workflows));
         } catch (e) {
-            console.error("Failed to save automation workflows", e);
+            console.error('Failed to save automation workflows', e);
         }
     }, [workflows]);
 

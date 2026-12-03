@@ -46,22 +46,37 @@ import { Tooltip } from './Sidebar';
 import { ThemeToggler } from './settings/ThemeToggler';
 import { DeleteButton, ThemeSelector } from './ui/rare';
 import { OpenRouterModelBrowser } from './OpenRouterModelBrowser';
-import { CircleDashed } from 'lucide-react';
+import { CircleDashed, ExternalLink, Eye, EyeOff, Lock, LogIn, LogOut, ShieldCheck } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { Switch as ShadcnSwitch } from './ui/switch';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './ui/input-group';
+import { Button } from './ui/button';
+import { AnimatedSegmentedControl } from './ui/animate-ui';
 
-const SettingsCard: React.FC<{ title: string; description: string; children: React.ReactNode }> = ({ title, description, children }) => (
-  <div className="bg-card border border-border rounded-2xl overflow-hidden">
-    <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-border/70">
-      <h3 className="text-base font-semibold text-card-foreground">{title}</h3>
-      <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">{description}</p>
-    </div>
-    <div className="px-4 sm:px-6 py-2 divide-y divide-border/70">
-      {children}
-    </div>
-  </div>
+const SettingsCard: React.FC<{ title: string; description: string; children: React.ReactNode }> = ({
+  title,
+  description,
+  children,
+}) => (
+  <Card className="py-0 gap-0 overflow-hidden rounded-2xl">
+    <CardHeader className="px-4 sm:px-6 py-4 sm:py-5 border-b border-border/70">
+      <CardTitle className="text-base">{title}</CardTitle>
+      <CardDescription className="text-xs sm:text-sm">{description}</CardDescription>
+    </CardHeader>
+    <CardContent className="px-4 sm:px-6 py-2 divide-y divide-border/70">{children}</CardContent>
+  </Card>
 );
 
-const SettingRow: React.FC<{ label: string; description?: string; children: React.ReactNode; id?: string }> = ({ label, description, children, id }) => (
-  <div id={id} className="flex flex-col sm:flex-row justify-between sm:items-start gap-3 sm:gap-4 py-4 border-t border-border first:border-t-0 -mx-4 px-4">
+const SettingRow: React.FC<{ label: string; description?: string; children: React.ReactNode; id?: string }> = ({
+  label,
+  description,
+  children,
+  id,
+}) => (
+  <div
+    id={id}
+    className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 sm:gap-4 py-4 border-t border-border/70 first:border-t-0"
+  >
     <div className="flex-shrink-0">
       <label className="text-sm font-medium text-foreground">{label}</label>
       {description && <p className="text-xs text-muted-foreground mt-1 max-w-xs">{description}</p>}
@@ -70,33 +85,35 @@ const SettingRow: React.FC<{ label: string; description?: string; children: Reac
   </div>
 );
 
-const Switch: React.FC<{ checked: boolean; onChange: (checked: boolean) => void; ariaLabel?: string }> = ({ checked, onChange, ariaLabel }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
+const Switch: React.FC<{ checked: boolean; onChange: (checked: boolean) => void; ariaLabel?: string }> = ({
+  checked,
+  onChange,
+  ariaLabel,
+}) => (
+  <ShadcnSwitch
+    checked={checked}
+    onCheckedChange={onChange}
     aria-label={ariaLabel}
-    onClick={() => onChange(!checked)}
-    className={`relative inline-flex items-center h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background ${checked ? 'bg-primary' : 'bg-input'}`}
-  >
-    <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${checked ? 'translate-x-5' : 'translate-x-0'}`} />
-  </button>
+  />
 );
 
-const SegmentedControl: React.FC<{ options: { value: string; label: string }[]; value: string; onChange: (value: string) => void }> = ({ options, value, onChange }) => (
-  <div className="flex items-center bg-muted p-1 rounded-md max-w-full overflow-x-auto hide-scrollbar">
-    {options.map((opt) => (
-      <button
-        key={opt.value}
-        type="button"
-        onClick={() => onChange(opt.value)}
-        className={`px-3 py-1.5 sm:py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${value === opt.value ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-      >
-        {opt.label}
-      </button>
-    ))}
-  </div>
-);
+const SegmentedControl: React.FC<{
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}> = ({ options, value, onChange }) => {
+  const layoutId = React.useId();
+  return (
+    <AnimatedSegmentedControl
+      layoutId={`settings-seg-${layoutId}`}
+      options={options}
+      value={value}
+      onChange={onChange}
+      size="sm"
+      className="max-w-full overflow-x-auto hide-scrollbar"
+    />
+  );
+};
 
 interface SettingsPanelProps {
   theme: Theme; setTheme: (theme: Theme) => void;
@@ -112,8 +129,12 @@ interface SettingsPanelProps {
   onToggleMcpTool?: (serverId: string, toolCommand: string) => void;
   onDeleteMcpServer?: (serverId: string) => void;
   onTestMcpServer: (serverId: string) => void | Promise<void>;
+  onAuthorizeMcpServer?: (serverId: string) => Promise<void>;
+  onDisconnectMcpOAuth?: (serverId: string) => Promise<void>;
   onCallMcpTool?: (serverId: string, toolName: string, args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>;
   testingMcpServerIds?: Set<string>;
+  authenticatingMcpServerIds?: Set<string>;
+  pendingMcpAuthUrls?: Record<string, string>;
   showToast: (options: Omit<ToastMessage, 'id'>) => void;
   onExportData: () => void;
   onImportData: (file: File) => void;
@@ -185,7 +206,15 @@ const ChatSettings: React.FC<Pick<SettingsPanelProps, 'enterToSend' | 'setEnterT
   </SettingsCard>
 );
 
-const MCPStatusIndicator: React.FC<{ status: MCPServer['status']; isTesting?: boolean }> = ({ status, isTesting }) => {
+const MCPStatusIndicator: React.FC<{ status: MCPServer['status']; isTesting?: boolean; isAuthenticating?: boolean }> = ({ status, isTesting, isAuthenticating }) => {
+  if (isAuthenticating) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+        <RefreshCwIcon className="w-3.5 h-3.5 animate-spin" />
+        Waiting for sign-in...
+      </span>
+    );
+  }
   if (isTesting) {
     return (
       <span className="flex items-center gap-1.5 text-xs font-medium text-primary">
@@ -196,6 +225,7 @@ const MCPStatusIndicator: React.FC<{ status: MCPServer['status']; isTesting?: bo
   }
   const statusMap = {
     online: { text: 'Online', color: 'text-emerald-600 dark:text-emerald-400', icon: <CheckCircle2 className="w-3.5 h-3.5" /> },
+    auth_required: { text: 'Sign-in required', color: 'text-amber-600 dark:text-amber-400', icon: <Lock className="w-3.5 h-3.5" /> },
     offline: { text: 'Offline', color: 'text-red-500', icon: <XCircle className="w-3.5 h-3.5" /> },
     untested: { text: 'Untested', color: 'text-muted-foreground', icon: <CircleDashed className="w-3.5 h-3.5" /> },
   };
@@ -254,6 +284,7 @@ const ProviderCard = (props: any) => {
   const safeApiKeys = apiKeys || {};
   const safeOllamaModels = Array.isArray(props.ollamaModels) ? props.ollamaModels : [];
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showSecret, setShowSecret] = useState(false);
   const [key, setKey] = useState<string>(safeApiKeys[provider.apiKeyName] || '');
 
   useEffect(() => {
@@ -336,33 +367,43 @@ const ProviderCard = (props: any) => {
     props.onFetchOllama();
   };
 
-  const renderPlainApiKeyInput = () => (
-    <div className="relative">
-      <input
-        type="text"
-        value={key}
-        onChange={(e) => setKey(e.target.value)}
-        placeholder={provider.placeholder}
-        aria-label={`${provider.name} API key`}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        inputMode="text"
-        className="w-full min-h-[42px] bg-background border border-border rounded-lg px-3 py-2 pr-9 text-base sm:text-sm font-mono text-foreground placeholder:text-muted-foreground focus:border-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring/20"
-      />
-      {key && (
-        <button
-          type="button"
-          onClick={() => setKey('')}
-          aria-label={`Clear ${provider.name} API key`}
-          className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-        >
-          <XIcon className="w-3.5 h-3.5" />
-        </button>
-      )}
-    </div>
-  );
+  const renderPlainApiKeyInput = () => {
+    const isSecretField = !isOllama;
+    return (
+      <InputGroup className="h-10">
+        <InputGroupInput
+          type={isSecretField && !showSecret ? 'password' : 'text'}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder={provider.placeholder}
+          aria-label={`${provider.name} API key`}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className="font-mono text-sm"
+        />
+        <InputGroupAddon align="inline-end" className="gap-1">
+          {isSecretField && (
+            <InputGroupButton
+              onClick={() => setShowSecret((prev) => !prev)}
+              aria-label={showSecret ? `Hide ${provider.name} API key` : `Show ${provider.name} API key`}
+            >
+              {showSecret ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+            </InputGroupButton>
+          )}
+          {key && (
+            <InputGroupButton
+              onClick={() => setKey('')}
+              aria-label={`Clear ${provider.name} API key`}
+            >
+              <XIcon className="size-3.5" />
+            </InputGroupButton>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
+    );
+  };
 
   return (
     <div ref={ref} className="bg-card/80 border border-border rounded-xl shadow-sm transition-all duration-300">
@@ -631,8 +672,12 @@ const MCPAgentToolsCard: React.FC<SettingsPanelProps> = (props) => {
     onToggleMcpTool,
     onDeleteMcpServer,
     onTestMcpServer,
+    onAuthorizeMcpServer,
+    onDisconnectMcpOAuth,
     onCallMcpTool,
     testingMcpServerIds,
+    authenticatingMcpServerIds,
+    pendingMcpAuthUrls,
     highlightedSetting,
     onHighlightComplete,
   } = props;
@@ -777,27 +822,74 @@ const MCPAgentToolsCard: React.FC<SettingsPanelProps> = (props) => {
           <div className="space-y-3">
             {safeMcpServers.map((server) => {
               const isTesting = testingMcpServerIds?.has(server.id) ?? false;
+              const isAuthenticating = authenticatingMcpServerIds?.has(server.id) ?? false;
+              const pendingAuthUrl = pendingMcpAuthUrls?.[server.id];
               const serverTools = server.tools || [];
               const enabledToolCount = serverTools.filter((t) => t.enabled !== false).length;
               const isToolsOpen = !!expandedServers[server.id];
               const isServerEnabled = server.enabled !== false;
+              const needsOAuthSignIn =
+                server.url !== BUILTIN_MCP_URL &&
+                (server.status === 'auth_required' ||
+                  (server.status === 'offline' &&
+                    typeof server.error === 'string' &&
+                    /sign\s*in|401|unauthori[sz]ed|oauth|authenticate/i.test(server.error)));
 
               return (
                 <div key={server.id} className={`rounded-xl border transition-colors ${isServerEnabled ? 'bg-background/60 border-border' : 'bg-muted/20 border-border/70'}`}>
                   <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border ${server.status === 'online' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-muted border-border text-muted-foreground'}`}>
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border ${server.status === 'online' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : needsOAuthSignIn ? 'bg-amber-500/10 border-amber-500/25 text-amber-500' : 'bg-muted border-border text-muted-foreground'}`}>
                         <ServerIcon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-semibold text-sm text-foreground truncate">{server.name}</p>
                           <span className="text-[11px] font-medium text-muted-foreground">· {transportLabel(server.transport)}</span>
-                          <MCPStatusIndicator status={server.status} isTesting={isTesting} />
+                          <MCPStatusIndicator status={needsOAuthSignIn ? 'auth_required' : server.status} isTesting={isTesting} isAuthenticating={isAuthenticating} />
+                          {server.status === 'online' && server.oauth?.authorized && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              <ShieldCheck className="w-3 h-3" />
+                              OAuth
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs font-mono text-muted-foreground truncate mt-0.5">{server.url}</p>
-                        {server.status === 'offline' && server.error && (
-                          <p className="text-xs text-red-500 mt-1.5 break-words">{server.error}</p>
+                        {(server.status === 'offline' || server.status === 'auth_required') && server.error && (
+                          <p className={`text-xs mt-1.5 break-words ${needsOAuthSignIn ? 'text-amber-700 dark:text-amber-300' : 'text-red-500'}`}>
+                            {server.error}
+                          </p>
+                        )}
+
+                        {/* OAuth 2.1 Sign-In Action Banner */}
+                        {needsOAuthSignIn && onAuthorizeMcpServer && (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isAuthenticating || isTesting}
+                              onClick={() => void onAuthorizeMcpServer(server.id)}
+                              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-foreground text-background hover:opacity-90 disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-2 transition-opacity shadow-xs"
+                            >
+                              {isAuthenticating ? (
+                                <RefreshCwIcon className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <LogIn className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isAuthenticating ? 'Waiting for sign-in...' : 'Sign in to Connect'}</span>
+                            </button>
+
+                            {isAuthenticating && pendingAuthUrl && (
+                              <a
+                                href={pendingAuthUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[40px] px-3 py-2 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <span>Open Sign-In Page</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -812,6 +904,19 @@ const MCPAgentToolsCard: React.FC<SettingsPanelProps> = (props) => {
                         <span>Tools ({enabledToolCount}/{serverTools.length})</span>
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isToolsOpen ? 'rotate-180' : ''}`} />
                       </button>
+
+                      {server.oauth?.authorized && onDisconnectMcpOAuth && (
+                        <Tooltip content="Sign out of OAuth session">
+                          <button
+                            type="button"
+                            onClick={() => void onDisconnectMcpOAuth(server.id)}
+                            aria-label={`Sign out of ${server.name}`}
+                            className="min-w-[36px] min-h-[36px] px-2 flex items-center justify-center gap-1 hover:bg-accent rounded-md text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                          </button>
+                        </Tooltip>
+                      )}
 
                       {onToggleMcpServer && (
                         <Switch
@@ -997,22 +1102,25 @@ const DataSettings: React.FC<Pick<SettingsPanelProps, 'onExportData' | 'onImport
           }}
         />
         <SettingRow label="Import Backup" description="Restore conversations and folders from a Nexus JSON backup file.">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => importRef.current?.click()}
-            className="min-h-[40px] inline-flex items-center gap-2 bg-background border border-border text-foreground rounded-lg py-2 px-4 hover:bg-muted transition-colors text-xs font-medium"
+            className="h-9"
           >
             <UploadIcon className="w-4 h-4" /> Import JSON
-          </button>
+          </Button>
         </SettingRow>
         <SettingRow label="Export Workspace" description="Download all conversations, folders, and settings as a JSON file.">
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={onExportData}
-            className="min-h-[40px] inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg py-2 px-4 hover:bg-primary/90 transition-colors text-xs font-semibold"
+            className="h-9"
           >
             <DownloadIcon className="w-4 h-4" /> Export JSON
-          </button>
+          </Button>
         </SettingRow>
       </SettingsCard>
       <SettingsCard title="Danger Zone" description="Permanent workspace actions — protected by two-step confirmation.">
@@ -1033,8 +1141,8 @@ const DataSettings: React.FC<Pick<SettingsPanelProps, 'onExportData' | 'onImport
 
 const AboutSettings: React.FC = () => (
   <SettingsCard title="About Nexus AI" description="Editorial multi-model conversational workspace">
-    <SettingRow label="Version"><span className="text-sm font-mono text-foreground">2.0.0</span></SettingRow>
-    <SettingRow label="Stack"><span className="text-sm text-muted-foreground">React, TypeScript, Tailwind CSS, MCP Streamable HTTP</span></SettingRow>
+    <SettingRow label="Version"><span className="text-sm font-mono text-foreground">2.1.0</span></SettingRow>
+    <SettingRow label="Stack"><span className="text-sm text-muted-foreground">React 19, TypeScript, Tailwind CSS v4, shadcn/ui, Animate UI, MCP Streamable HTTP</span></SettingRow>
   </SettingsCard>
 );
 
@@ -1071,21 +1179,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
 
         <div className="border-b border-border mb-6 overflow-x-auto hide-scrollbar">
           <nav className="-mb-px flex space-x-5 sm:space-x-6 min-w-max" aria-label="Settings tabs">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`whitespace-nowrap min-h-[44px] pb-3 pt-1 px-1 border-b-2 font-medium text-sm inline-flex items-center gap-2 transition-colors ${
-                  activeTab === tab.id
-                    ? 'border-foreground text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative whitespace-nowrap min-h-[44px] pb-3 pt-1 px-1 font-medium text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="settings-active-tab-bar"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </div>
 

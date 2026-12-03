@@ -20,6 +20,8 @@ import {
   type AutomationEdge,
 } from '../types';
 import { useAutomations } from '../hooks/useAutomations';
+import { Button } from './ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty';
 import { modalOverlayVariants, modalContentVariants } from '../lib/variants';
 import { AnimatedCounter, DeleteButton } from './ui/rare';
 
@@ -421,8 +423,28 @@ const WorkflowItem: React.FC<{
   );
 };
 
-export const AutomationView: React.FC = () => {
-  const { workflows, addWorkflow, updateWorkflow, deleteWorkflow } = useAutomations();
+interface AutomationViewProps {
+  workflows?: AutomationWorkflow[];
+  addWorkflow?: (name: string) => AutomationWorkflow;
+  updateWorkflow?: (
+    id: string,
+    updates: Partial<AutomationWorkflow> | ((wf: AutomationWorkflow) => Partial<AutomationWorkflow>)
+  ) => void;
+  deleteWorkflow?: (id: string) => void;
+}
+
+export const AutomationView: React.FC<AutomationViewProps> = ({
+  workflows: propWorkflows,
+  addWorkflow: propAddWorkflow,
+  updateWorkflow: propUpdateWorkflow,
+  deleteWorkflow: propDeleteWorkflow,
+}) => {
+  const localAutomations = useAutomations();
+  const workflows = propWorkflows ?? localAutomations.workflows;
+  const addWorkflow = propAddWorkflow ?? localAutomations.addWorkflow;
+  const updateWorkflow = propUpdateWorkflow ?? localAutomations.updateWorkflow;
+  const deleteWorkflow = propDeleteWorkflow ?? localAutomations.deleteWorkflow;
+
   const [editorWorkflow, setEditorWorkflow] = useState<AutomationWorkflow | 'new' | null>(null);
 
   const handleSave = (workflowData: Omit<AutomationWorkflow, 'id'> | AutomationWorkflow) => {
@@ -461,16 +483,13 @@ export const AutomationView: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-3 self-start sm:self-auto">
-            <span className="text-xs font-mono text-muted-foreground">
+            <span className="text-xs font-mono text-muted-foreground tabular-nums">
               <AnimatedCounter value={workflows.length} className="text-foreground font-semibold" /> active
             </span>
-            <button
-              type="button"
-              onClick={() => setEditorWorkflow('new')}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 bg-primary text-primary-foreground text-xs font-semibold px-4 py-2 rounded-lg hover:bg-primary/90 transition-colors whitespace-nowrap"
-            >
-              <PlusIcon className="w-4 h-4" /> Create Automation
-            </button>
+            <Button type="button" size="sm" onClick={() => setEditorWorkflow('new')} className="h-9">
+              <PlusIcon className="w-4 h-4" />
+              <span>Create Automation</span>
+            </Button>
           </div>
         </div>
 
@@ -486,20 +505,23 @@ export const AutomationView: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div className="text-center py-16 px-6 border border-dashed border-border rounded-2xl bg-card/30">
-            <ZapIcon className="mx-auto h-10 w-10 text-muted-foreground/70" />
-            <h3 className="mt-4 text-base font-semibold text-foreground">No automations configured</h3>
-            <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
-              Build a pipeline that summarizes uploaded files, extracts entities, and writes directly to Canvas.
-            </p>
-            <button
-              type="button"
-              onClick={() => setEditorWorkflow('new')}
-              className="mt-5 min-h-[40px] inline-flex items-center gap-1.5 bg-primary text-primary-foreground text-xs font-semibold px-4 rounded-lg hover:bg-primary/90 transition-colors"
-            >
-              <PlusIcon className="w-4 h-4" /> Create First Automation
-            </button>
-          </div>
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia>
+                <ZapIcon className="size-5" />
+              </EmptyMedia>
+              <EmptyTitle>No automations configured</EmptyTitle>
+              <EmptyDescription>
+                Build a pipeline that summarizes uploaded files, extracts entities, and writes directly to Canvas.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button type="button" size="sm" onClick={() => setEditorWorkflow('new')}>
+                <PlusIcon className="w-4 h-4" />
+                <span>Create First Automation</span>
+              </Button>
+            </EmptyContent>
+          </Empty>
         )}
       </div>
     </div>

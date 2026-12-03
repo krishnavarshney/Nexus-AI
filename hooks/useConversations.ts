@@ -171,7 +171,17 @@ export const useConversations = ({
         }
         return [];
     });
-    const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+    const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
+        try {
+            const savedId = localStorage.getItem('activeConversationId');
+            if (savedId && conversations.some(c => c.id === savedId)) {
+                return savedId;
+            }
+        } catch {
+            // Ignore storage errors
+        }
+        return null;
+    });
     const [folders, setFolders] = useState<Folder[]>(() => {
         try {
             const saved = localStorage.getItem('folders');
@@ -186,8 +196,23 @@ export const useConversations = ({
     });
     const [generatingConversations, setGeneratingConversations] = useState<Set<string>>(new Set());
     const [isGeneratingMemory, setIsGeneratingMemory] = useState(false);
-    
+
     const stopGenerationRef = useRef<boolean>(false);
+    const stoppedConversationsRef = useRef<Set<string>>(new Set());
+
+    const isConversationStopped = useCallback(
+        (conversationId: string) =>
+            stopGenerationRef.current || stoppedConversationsRef.current.has(conversationId),
+        []
+    );
+
+    const handleStopGeneration = useCallback((conversationId?: string | null) => {
+        if (conversationId) {
+            stoppedConversationsRef.current.add(conversationId);
+        } else {
+            stopGenerationRef.current = true;
+        }
+    }, []);
 
     // Save to local storage
     useEffect(() => {
@@ -247,13 +272,12 @@ export const useConversations = ({
     }, []);
 
     const handleTogglePinConversation = useCallback((id: string) => {
-        setConversations(prev => prev.map(c => {
-            if (c.id !== id) return c;
-            const nextPinned = !c.pinned;
-            showToast({ message: nextPinned ? 'Chat pinned to top.' : 'Chat unpinned.', type: 'info' });
-            return { ...c, pinned: nextPinned };
-        }));
-    }, [showToast]);
+        const current = conversations.find(c => c.id === id);
+        if (!current) return;
+        const nextPinned = !current.pinned;
+        setConversations(prev => prev.map(c => (c.id === id ? { ...c, pinned: nextPinned } : c)));
+        showToast({ message: nextPinned ? 'Chat pinned to top.' : 'Chat unpinned.', type: 'info' });
+    }, [conversations, showToast]);
 
     const handleDuplicateConversation = useCallback((id: string) => {
         const source = conversations.find(c => c.id === id);
@@ -269,6 +293,25 @@ export const useConversations = ({
         setActiveConversationId(cloned.id);
         showToast({ message: `Duplicated "${source.title}".`, type: 'success' });
         return cloned.id;
+    }, [conversations, showToast]);
+
+    const handleBranchConversation = useCallback((id: string, upToMessageId: string) => {
+        const source = conversations.find(c => c.id === id);
+        if (!source) return null;
+        const idx = source.messages.findIndex(m => m.id === upToMessageId);
+        if (idx === -1) return null;
+        const branched: Conversation = {
+            ...JSON.parse(JSON.stringify(source)),
+            id: simpleUuid(),
+            title: `${source.title} (Branch)`,
+            messages: JSON.parse(JSON.stringify(source.messages.slice(0, idx + 1))),
+            pinned: false,
+            lastActivity: Date.now(),
+        };
+        setConversations(prev => [branched, ...prev]);
+        setActiveConversationId(branched.id);
+        showToast({ message: `Branched conversation from message ${idx + 1}.`, type: 'success' });
+        return branched.id;
     }, [conversations, showToast]);
 
     const formatConversationMarkdown = useCallback((conv: Conversation): string => {
@@ -451,6 +494,7 @@ export const useConversations = ({
             }));
         }
 
+        stoppedConversationsRef.current.delete(targetConversationId);
         setGeneratingConversations(prev => new Set(prev).add(targetConversationId));
 
         // Parallel generation for each model (or routed multi-model Orchestration Harness when active)
@@ -586,7 +630,7 @@ export const useConversations = ({
                         apiKeys,
                         (chunk) => { planText += chunk; },
                         (err) => { planError = err; },
-                        () => stopGenerationRef.current,
+                        () => isConversationStopped(targetConversationId),
                         'direct',
                         plannerConfig,
                         false
@@ -606,7 +650,7 @@ export const useConversations = ({
                         output: (planText || planError || 'Proceeding directly to execution.').slice(0, 4000),
                     });
 
-                    if (!stopGenerationRef.current) {
+                    if (!isConversationStopped(targetConversationId)) {
                         // --- STAGE 2: EXECUTOR ---
                         setLiveStatusText(`Executing with ${executorLabel}...`);
                         const execStart = Date.now();
@@ -639,7 +683,7 @@ export const useConversations = ({
                                     showToast({ message: `Executor (${executorLabel}): ${err}`, type: 'error' });
                                 }
                             },
-                            () => stopGenerationRef.current,
+                            () => isConversationStopped(targetConversationId),
                             mcpTools.length > 0 ? 'agentic' : reasoningMode,
                             executorConfig,
                             useRAG,
@@ -662,7 +706,7 @@ export const useConversations = ({
                         });
 
                         // --- STAGE 3: REVIEWER / VERIFIER (OPTIONAL) ---
-                        if (harness.enableReviewPhase && !stopGenerationRef.current && execText.trim()) {
+                        if (harness.enableReviewPhase && !isConversationStopped(targetConversationId) && execText.trim()) {
                             setLiveStatusText(`Verifying & reviewing with ${reviewerLabel}...`);
                             const reviewStart = Date.now();
                             let reviewedText = '';
@@ -698,7 +742,7 @@ export const useConversations = ({
                                     setStreamContent(fullContent);
                                 },
                                 (err) => { reviewError = err; },
-                                () => stopGenerationRef.current,
+                                () => isConversationStopped(targetConversationId),
                                 'direct',
                                 reviewerConfig,
                                 false
@@ -738,7 +782,7 @@ export const useConversations = ({
                         streamErrored = true;
                         showToast({ message: error, type: 'error' });
                     },
-                    () => stopGenerationRef.current,
+                    () => isConversationStopped(targetConversationId),
                     reasoningMode,
                     finalConfig,
                     useRAG,
@@ -775,7 +819,7 @@ export const useConversations = ({
                 }));
 
                 // Run follow-up suggestions & conversation title generation asynchronously in the background
-                if (!stopGenerationRef.current && !streamErrored && fullContent.trim()) {
+                if (!isConversationStopped(targetConversationId) && !streamErrored && fullContent.trim()) {
                     const convoIdForBg = targetConversationId!;
                     const capturedContent = fullContent;
 
@@ -859,6 +903,7 @@ export const useConversations = ({
         if (messageToRegenerate.role !== Role.Model) return;
 
         stopGenerationRef.current = false;
+        stoppedConversationsRef.current.delete(activeConversationId);
         setGeneratingConversations(prev => new Set(prev).add(activeConversationId));
 
         // 1. Prepare State: Add new response entry
@@ -935,7 +980,7 @@ export const useConversations = ({
                     }));
                 },
                 (error) => showToast({ message: error, type: 'error' }),
-                () => stopGenerationRef.current,
+                () => isConversationStopped(activeConversationId),
                 conversation.reasoningMode || 'direct',
                 finalConfig,
                 conversation.useRAG,
@@ -1062,7 +1107,7 @@ export const useConversations = ({
                 return c;
             }));
 
-            if (!stopGenerationRef.current && fullContent.trim()) {
+            if (!isConversationStopped(regenConvoId) && fullContent.trim()) {
                 const userPrompt = messagesForContext[messagesForContext.length - 1]?.content.join('\n') || '';
                 const capturedContent = fullContent;
                 void generateFollowUpSuggestions(userPrompt, capturedContent, apiKeys, modelId)
@@ -1170,6 +1215,7 @@ export const useConversations = ({
         }
 
         stopGenerationRef.current = false;
+        stoppedConversationsRef.current.delete(activeConversationId);
         setGeneratingConversations(prev => new Set(prev).add(activeConversationId));
 
         await Promise.all(activeModels.map(async (modelId) => {
@@ -1254,7 +1300,7 @@ export const useConversations = ({
                         }));
                     },
                     (error) => showToast({ message: error, type: 'error' }),
-                    () => stopGenerationRef.current,
+                    () => isConversationStopped(activeConversationId),
                     conversation.reasoningMode || 'direct',
                     finalConfig,
                     conversation.useRAG,
@@ -1623,11 +1669,13 @@ export const useConversations = ({
         handleRenameConversation,
         handleTogglePinConversation,
         handleDuplicateConversation,
+        handleBranchConversation,
         handleCopyConversationTranscript,
         handleExportConversationMarkdown,
         handleDeleteConversation,
         getDefaultModelConfig,
         stopGenerationRef,
+        handleStopGeneration,
         handleUserVersionChange
     };
 };

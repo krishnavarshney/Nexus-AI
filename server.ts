@@ -7,8 +7,20 @@ import {
   buildGeminiToolRegistry,
   callMcpServerTool,
   connectAndDiscoverMcpServer,
+  McpAuthRequiredError,
   type ServerMcpTransport,
 } from './server/mcp.ts';
+import {
+  completeMcpOAuthCallback,
+  escapeHtml,
+  pollMcpOAuthFlow,
+  probeMcpOAuthChallenge,
+  resolveOAuthAuthorizationHeader,
+  resolveSafeAppOrigin,
+  revokeMcpOAuthGrant,
+  safeJsonForInlineScript,
+  startMcpOAuthFlow,
+} from './server/mcp-oauth.ts';
 import {
   importSkillFromDirectUrl,
   importSkillsFromGitHub,
@@ -597,6 +609,13 @@ async function discoverOpenRouterCatalog(): Promise<{ status: 'live' | 'fallback
 
 async function createApp() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/models/discover', async (req: Request, res: Response) => {
@@ -723,26 +742,161 @@ async function createApp() {
 
   app.post('/api/mcp/connect', async (req: Request, res: Response) => {
     try {
-      const { url, authHeader } = req.body ?? {};
+      const { url, authHeader, oauthGrantId } = req.body ?? {};
       if (typeof url !== 'string' || !url.trim()) {
         res.status(400).json({ error: 'MCP server URL is required.' });
         return;
       }
 
-      const result = await connectAndDiscoverMcpServer(
-        url.trim(),
-        typeof authHeader === 'string' ? authHeader : undefined,
-      );
+      const cleanUrl = url.trim();
+      const explicitAuth = typeof authHeader === 'string' && authHeader.trim() ? authHeader.trim() : undefined;
+      const resolvedOAuth =
+        !explicitAuth && typeof oauthGrantId === 'string' && oauthGrantId.trim()
+          ? await resolveOAuthAuthorizationHeader(oauthGrantId.trim(), cleanUrl)
+          : undefined;
+
+      const result = await connectAndDiscoverMcpServer(cleanUrl, explicitAuth || resolvedOAuth);
       res.json(result);
     } catch (error) {
+      if (error instanceof McpAuthRequiredError) {
+        const cleanUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+        const oauthChallenge = cleanUrl
+          ? await probeMcpOAuthChallenge(cleanUrl, error.wwwAuthenticate, error.message)
+          : { required: true as const, message: error.message };
+        res.status(401).json({
+          error: error.message,
+          requiresAuth: true,
+          oauth: oauthChallenge,
+        });
+        return;
+      }
       const message = error instanceof Error ? error.message : 'Failed to connect to MCP server.';
       res.status(400).json({ error: message });
     }
   });
 
+  app.post('/api/mcp/oauth/start', async (req: Request, res: Response) => {
+    try {
+      const { serverId, serverUrl, clientOrigin, clientId } = req.body ?? {};
+      if (typeof serverId !== 'string' || !serverId.trim()) {
+        res.status(400).json({ error: 'MCP server ID is required.' });
+        return;
+      }
+      if (typeof serverUrl !== 'string' || !serverUrl.trim()) {
+        res.status(400).json({ error: 'MCP server URL is required.' });
+        return;
+      }
+
+      const appOrigin = resolveSafeAppOrigin(
+        req.get('origin') || undefined,
+        typeof clientOrigin === 'string' ? clientOrigin : undefined,
+        req.get('x-forwarded-host') || req.get('host') || undefined,
+      );
+
+      const started = await startMcpOAuthFlow({
+        serverId: serverId.trim(),
+        serverUrl: serverUrl.trim(),
+        appOrigin,
+        clientId: typeof clientId === 'string' ? clientId : undefined,
+      });
+
+      res.json(started);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to initiate MCP OAuth sign-in.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.get(['/api/mcp/oauth/callback', '/api/mcp/oauth/callback/'], async (req: Request, res: Response) => {
+    const state = typeof req.query.state === 'string' ? req.query.state : undefined;
+    const code = typeof req.query.code === 'string' ? req.query.code : undefined;
+    const error = typeof req.query.error === 'string' ? req.query.error : undefined;
+    const errorDescription =
+      typeof req.query.error_description === 'string' ? req.query.error_description : undefined;
+
+    const result = await completeMcpOAuthCallback({ state, code, error, errorDescription });
+    const targetOrigin = typeof result.clientOrigin === 'string' && /^https?:\/\/[^/\s]+$/i.test(result.clientOrigin)
+      ? result.clientOrigin
+      : null;
+    const messagePayload = {
+      type: 'MCP_OAUTH_RESULT',
+      ok: result.ok,
+      state: result.state,
+      serverId: result.serverId,
+      grantId: result.grantId,
+      expiresAt: result.expiresAt,
+      resourceName: result.resourceName,
+      error: result.error,
+    };
+
+    const heading = result.ok
+      ? `Signed in to ${result.resourceName || 'MCP Server'}`
+      : 'MCP Sign-In Could Not Complete';
+    const subtext = result.ok
+      ? 'Connection authorized! Returning you to Nexus AI — you may close this window if it does not close automatically.'
+      : result.error || 'Authorization was declined or expired. You can close this window and try again.';
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(heading)}</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0d; color: #f4f4f5; padding: 20px; }
+      .card { max-width: 420px; width: 100%; background: #141418; border: 1px solid #27272a; border-radius: 16px; padding: 24px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
+      .badge { width: 44px; height: 44px; border-radius: 12px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; font-size: 20px; background: ${result.ok ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.16)'}; color: ${result.ok ? '#34d399' : '#f87171'}; }
+      h1 { font-size: 17px; margin: 0 0 8px; font-weight: 600; }
+      p { font-size: 13px; line-height: 1.5; color: #a1a1aa; margin: 0 0 18px; }
+      button { appearance: none; border: 1px solid #3f3f46; background: #f4f4f5; color: #09090b; font-size: 13px; font-weight: 600; padding: 10px 18px; border-radius: 10px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">${result.ok ? '&#10003;' : '&#10005;'}</div>
+      <h1>${escapeHtml(heading)}</h1>
+      <p>${escapeHtml(subtext)}</p>
+      <button type="button" onclick="window.close()">Close Window</button>
+    </div>
+    <script>
+      (function() {
+        var payload = ${safeJsonForInlineScript(messagePayload)};
+        var targetOrigin = ${safeJsonForInlineScript(targetOrigin)};
+        try {
+          if (targetOrigin && window.opener && !window.opener.closed) {
+            window.opener.postMessage(payload, targetOrigin);
+            setTimeout(function() { window.close(); }, 350);
+          }
+        } catch (err) {}
+      })();
+    </script>
+  </body>
+</html>`);
+  });
+
+  app.post('/api/mcp/oauth/poll', (req: Request, res: Response) => {
+    const { state, pollToken } = req.body ?? {};
+    if (typeof state !== 'string' || !state.trim() || typeof pollToken !== 'string' || !pollToken.trim()) {
+      res.status(400).json({ status: 'expired', error: 'Invalid poll parameters.' });
+      return;
+    }
+    const result = pollMcpOAuthFlow(state.trim(), pollToken.trim());
+    res.json(result);
+  });
+
+  app.post('/api/mcp/oauth/disconnect', async (req: Request, res: Response) => {
+    const { grantId } = req.body ?? {};
+    if (typeof grantId === 'string' && grantId.trim()) {
+      await revokeMcpOAuthGrant(grantId.trim());
+    }
+    res.json({ ok: true });
+  });
+
   app.post('/api/mcp/call', async (req: Request, res: Response) => {
     try {
-      const { url, toolName, arguments: toolArgs, transport, authHeader } = req.body ?? {};
+      const { url, toolName, arguments: toolArgs, transport, authHeader, oauthGrantId } = req.body ?? {};
       if (typeof url !== 'string' || !url.trim()) {
         res.status(400).json({ error: 'MCP server URL is required.' });
         return;
@@ -761,12 +915,26 @@ async function createApp() {
           ? transport
           : undefined;
 
-      const result = await callMcpServerTool(url.trim(), toolName.trim(), safeArgs, {
+      const cleanUrl = url.trim();
+      const explicitAuth = typeof authHeader === 'string' && authHeader.trim() ? authHeader.trim() : undefined;
+      const resolvedOAuth =
+        !explicitAuth && typeof oauthGrantId === 'string' && oauthGrantId.trim()
+          ? await resolveOAuthAuthorizationHeader(oauthGrantId.trim(), cleanUrl)
+          : undefined;
+
+      const result = await callMcpServerTool(cleanUrl, toolName.trim(), safeArgs, {
         transport: validTransport,
-        authHeader: typeof authHeader === 'string' ? authHeader : undefined,
+        authHeader: explicitAuth || resolvedOAuth,
       });
       res.json(result);
     } catch (error) {
+      if (error instanceof McpAuthRequiredError) {
+        res.status(401).json({
+          error: error.message,
+          requiresAuth: true,
+        });
+        return;
+      }
       const message = error instanceof Error ? error.message : 'MCP tool execution failed.';
       res.status(400).json({ error: message });
     }
@@ -1240,9 +1408,13 @@ async function createApp() {
             toolResultText = `MCP tool "${fc.name}" is not available or disabled.`;
           } else {
             try {
+              const resolvedOAuth =
+                !descriptor.authHeader && descriptor.oauthGrantId
+                  ? await resolveOAuthAuthorizationHeader(descriptor.oauthGrantId, descriptor.serverUrl)
+                  : undefined;
               const callResult = await callMcpServerTool(descriptor.serverUrl, descriptor.command, fc.args, {
                 transport: descriptor.transport,
-                authHeader: descriptor.authHeader,
+                authHeader: descriptor.authHeader || resolvedOAuth,
               });
               isToolError = callResult.isError;
               toolResultText = callResult.text;

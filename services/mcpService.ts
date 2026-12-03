@@ -1,4 +1,4 @@
-import { type MCPServer, type MCPTool, type MCPTransportType } from '../types';
+import { type MCPOAuthState, type MCPServer, type MCPTool, type MCPTransportType } from '../types';
 
 export const BUILTIN_MCP_URL = 'builtin://nexus-mcp';
 
@@ -12,6 +12,7 @@ export interface ActiveMcpToolPayload {
   inputSchema?: Record<string, any>;
   transport?: MCPTransportType;
   authHeader?: string;
+  oauthGrantId?: string;
 }
 
 export interface MCPConnectSuccess {
@@ -26,25 +27,51 @@ export interface MCPConnectSuccess {
   }>;
 }
 
+export interface MCPConnectAuthRequired {
+  status: 'auth_required';
+  error: string;
+  oauth?: Pick<
+    MCPOAuthState,
+    'authorizationServer' | 'resourceName' | 'supportsDynamicRegistration'
+  > & { scope?: string };
+}
+
 export interface MCPConnectFailure {
   status: 'offline';
   error: string;
 }
 
-export type MCPConnectResult = MCPConnectSuccess | MCPConnectFailure;
+export type MCPConnectResult = MCPConnectSuccess | MCPConnectAuthRequired | MCPConnectFailure;
 
 export const testMCPServer = async (
   url: string,
   authHeader?: string,
+  oauthGrantId?: string,
 ): Promise<MCPConnectResult> => {
   try {
     const response = await fetch('/api/mcp/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, authHeader }),
+      body: JSON.stringify({ url, authHeader, oauthGrantId }),
     });
 
     const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && data?.requiresAuth) {
+      return {
+        status: 'auth_required',
+        error:
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : 'Sign in required to connect to this MCP server.',
+        oauth: data?.oauth && typeof data.oauth === 'object' ? {
+          authorizationServer: data.oauth.authorizationServer,
+          resourceName: data.oauth.resourceName,
+          supportsDynamicRegistration: Boolean(data.oauth.supportsDynamicRegistration),
+          scope: data.oauth.scope,
+        } : undefined,
+      };
+    }
+
     if (!response.ok) {
       return {
         status: 'offline',
@@ -75,8 +102,74 @@ export const testMCPServer = async (
   }
 };
 
+export interface StartMCPOAuthResponse {
+  authUrl: string;
+  state: string;
+  pollToken: string;
+  redirectUri: string;
+  resourceName?: string;
+}
+
+export const startMCPOAuth = async (
+  serverId: string,
+  serverUrl: string,
+): Promise<StartMCPOAuthResponse> => {
+  const response = await fetch('/api/mcp/oauth/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      serverId,
+      serverUrl,
+      clientOrigin: window.location.origin,
+    }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.authUrl || !data?.state || !data?.pollToken) {
+    throw new Error(
+      typeof data?.error === 'string' ? data.error : `Could not start OAuth sign-in (HTTP ${response.status})`,
+    );
+  }
+  const parsedAuthUrl = new URL(String(data.authUrl));
+  if (parsedAuthUrl.protocol !== 'https:' && parsedAuthUrl.protocol !== 'http:') {
+    throw new Error('OAuth provider returned an unsupported authorization URL scheme.');
+  }
+  return data as StartMCPOAuthResponse;
+};
+
+export interface PollMCPOAuthResponse {
+  status: 'pending' | 'completed' | 'error' | 'expired';
+  serverId?: string;
+  grantId?: string;
+  expiresAt?: number;
+  resourceName?: string;
+  error?: string;
+}
+
+export const pollMCPOAuth = async (
+  state: string,
+  pollToken: string,
+): Promise<PollMCPOAuthResponse> => {
+  const response = await fetch('/api/mcp/oauth/poll', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ state, pollToken }),
+  });
+  const data = await response.json().catch(() => ({ status: 'expired' }));
+  return data as PollMCPOAuthResponse;
+};
+
+export const disconnectMCPOAuth = async (grantId?: string): Promise<void> => {
+  if (!grantId) return;
+  await fetch('/api/mcp/oauth/disconnect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grantId }),
+  }).catch(() => {});
+};
+
 export const callMCPTool = async (
-  server: Pick<MCPServer, 'url' | 'transport' | 'authHeader'>,
+  server: Pick<MCPServer, 'url' | 'transport' | 'authHeader' | 'oauth'>,
   toolName: string,
   args: Record<string, unknown> = {},
 ): Promise<{ isError: boolean; text: string; raw?: unknown }> => {
@@ -89,6 +182,7 @@ export const callMCPTool = async (
       arguments: args,
       transport: server.transport,
       authHeader: server.authHeader,
+      oauthGrantId: server.oauth?.grantId,
     }),
   });
 
@@ -142,7 +236,7 @@ export const fetchTools = async (servers: MCPServer[]): Promise<MCPTool[]> => {
       continue;
     }
 
-    const result = await testMCPServer(server.url, server.authHeader);
+    const result = await testMCPServer(server.url, server.authHeader, server.oauth?.grantId);
     if (result.status === 'online') {
       allTools.push(
         ...mapDiscoveredToolsToServer(
@@ -175,6 +269,7 @@ export const buildActiveMcpToolsPayload = (servers: MCPServer[]): ActiveMcpToolP
         inputSchema: tool.inputSchema,
         transport: server.transport,
         authHeader: server.authHeader,
+        oauthGrantId: server.oauth?.grantId,
       });
     }
   }

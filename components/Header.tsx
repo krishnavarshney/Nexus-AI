@@ -8,13 +8,14 @@ import {
   TuneIcon,
   FocusIcon,
   MenuIcon,
-  SunIcon,
-  MoonIcon,
 } from './Icons';
 import { type ModelId, type ModelDefinition, type ApiKeys } from '../types';
-import { Tooltip } from './Sidebar';
+import { SimpleTooltip } from './ui/tooltip';
+import { Button } from './ui/button';
+import { Separator } from './ui/separator';
+import { Kbd } from './ui/kbd';
+import { AnimatedThemeToggler } from './ui/animate-ui';
 import { createModelIcon, getAllModels, parseIntelligentModelName } from '../services/modelRegistry';
-import { ThemeSelector } from './ui/rare';
 
 interface HeaderProps {
   onNewChat: () => void;
@@ -47,7 +48,8 @@ const inferFallbackProvider = (modelId: string): string => {
   if (lower.startsWith('ollama/')) return 'Ollama';
   if (lower.includes('gemini')) return 'Google';
   if (lower.includes('claude')) return 'Anthropic';
-  if (lower.includes('gpt') || lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4')) return 'OpenAI';
+  if (lower.includes('gpt') || lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4'))
+    return 'OpenAI';
   return '';
 };
 
@@ -100,51 +102,64 @@ export const Header: React.FC<HeaderProps> = ({
   const isCompareMode = activeModels.length > 1;
 
   return (
-    <header className="flex-shrink-0 min-h-[3.5rem] py-1.5 px-2 sm:px-4 border-b border-border/60 bg-background/85 backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-2 pt-safe z-20">
+    <header className="flex-shrink-0 min-h-[3.5rem] py-1.5 px-2.5 sm:px-4 border-b border-border/70 bg-background/85 backdrop-blur-xl flex items-center justify-between gap-2 pt-safe z-20">
       {/* Left Zone: Navigation trigger + Model Selector + Parameters */}
       <div
-        className={`flex items-center gap-1 sm:gap-2 min-w-0 flex-1 transition-opacity duration-150 ${
+        className={`flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 transition-opacity duration-150 ${
           isFocusMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
         {isMobile ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="min-w-[44px] min-h-[44px] w-11 h-11 -ml-0.5 flex items-center justify-center rounded-xl text-foreground/80 hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="size-10 shrink-0"
           >
             <MenuIcon className="w-5 h-5" />
-          </button>
+          </Button>
         ) : (
-          <Tooltip content={isHistoryPanelCollapsed ? 'Open Sidebar (⌘B)' : 'Close Sidebar (⌘B)'} side="right" sideOffset={8}>
-            <button
+          <SimpleTooltip
+            content={
+              <span className="inline-flex items-center gap-1.5">
+                <span>{isHistoryPanelCollapsed ? 'Open Sidebar' : 'Close Sidebar'}</span>
+                <Kbd>⌘B</Kbd>
+              </span>
+            }
+            side="right"
+            sideOffset={8}
+          >
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               onClick={onToggleHistoryPanel}
               aria-label={isHistoryPanelCollapsed ? 'Open sidebar' : 'Close sidebar'}
-              className="w-9 h-9 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="shrink-0"
             >
-              {isHistoryPanelCollapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
-            </button>
-          </Tooltip>
+              {isHistoryPanelCollapsed ? (
+                <PanelLeftOpen className="w-[18px] h-[18px]" />
+              ) : (
+                <PanelLeftClose className="w-[18px] h-[18px]" />
+              )}
+            </Button>
+          </SimpleTooltip>
         )}
 
-        <div className="hidden sm:block h-4 w-px bg-border/70 flex-shrink-0" aria-hidden="true" />
+        <Separator orientation="vertical" className="hidden sm:block h-4" />
 
         {/* Model Selector Trigger */}
         <div className="flex items-center gap-1 min-w-0 flex-1 sm:flex-initial">
-          <button
+          <Button
             type="button"
+            variant={isModelSelectorOpen ? 'secondary' : 'outline'}
             onClick={onOpenModelSelector}
             aria-label="Select AI model"
             aria-expanded={isModelSelectorOpen}
-            className={`group min-h-[44px] sm:min-h-[36px] h-11 sm:h-9 min-w-0 max-w-full sm:max-w-[340px] flex items-center gap-2 px-2.5 sm:px-3 rounded-xl border transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
-              isModelSelectorOpen
-                ? 'bg-muted border-border text-foreground shadow-xs'
-                : 'bg-muted/40 hover:bg-muted/80 border-border/60 hover:border-border/90 text-foreground'
-            }`}
+            className="group h-10 sm:h-9 min-w-0 max-w-full sm:max-w-[340px] justify-start px-2.5 sm:px-3 rounded-xl border-border/70 bg-muted/35 hover:bg-muted/75"
           >
-            {/* Model Icon(s) */}
             <div className="relative flex-shrink-0 flex items-center">
               {isCompareMode ? (
                 <div className="flex -space-x-1.5">
@@ -182,11 +197,10 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Clean Provider + Model Label */}
             <div className="flex items-center gap-1.5 min-w-0 text-left">
               {primaryLabel.provider && (
                 <>
-                  <span className="hidden md:inline text-[12.5px] font-normal text-muted-foreground whitespace-nowrap shrink-0">
+                  <span className="hidden md:inline text-xs font-normal text-muted-foreground whitespace-nowrap shrink-0">
                     {primaryLabel.provider}
                   </span>
                   <span className="hidden md:inline text-muted-foreground/40 text-xs select-none" aria-hidden="true">
@@ -200,74 +214,91 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             <ChevronDown
-              className={`w-3.5 h-3.5 text-muted-foreground/70 group-hover:text-foreground transition-transform duration-150 flex-shrink-0 ${
+              className={`ml-auto w-3.5 h-3.5 text-muted-foreground/70 group-hover:text-foreground transition-transform duration-150 shrink-0 ${
                 isModelSelectorOpen ? 'rotate-180' : ''
               }`}
             />
-          </button>
+          </Button>
 
-          <Tooltip content="Model Parameters" side="bottom" sideOffset={8}>
-            <button
+          <SimpleTooltip content="Model Parameters" side="bottom" sideOffset={8}>
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               onClick={onOpenModelSettings}
               aria-label="Tune model parameters"
-              className="min-w-[44px] min-h-[44px] w-11 h-11 sm:min-w-[36px] sm:min-h-[36px] sm:w-9 sm:h-9 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="size-10 sm:size-8 shrink-0"
             >
-              <TuneIcon className="w-[18px] h-[18px] sm:w-[17px] sm:h-[17px]" />
-            </button>
-          </Tooltip>
+              <TuneIcon className="w-[17px] h-[17px]" />
+            </Button>
+          </SimpleTooltip>
         </div>
       </div>
 
       {/* Right Zone: Utilities + Primary New Chat Action */}
-      <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-        {/* Desktop Focus Mode Toggle */}
+      <div className="flex items-center gap-1.5 flex-shrink-0">
         <div className="hidden md:block">
-          <Tooltip content={isFocusMode ? 'Exit Focus Mode (⌘+.)' : 'Focus Mode (⌘+.)'} side="bottom" sideOffset={8}>
-            <button
+          <SimpleTooltip
+            content={
+              <span className="inline-flex items-center gap-1.5">
+                <span>{isFocusMode ? 'Exit Focus Mode' : 'Focus Mode'}</span>
+                <Kbd>⌘.</Kbd>
+              </span>
+            }
+            side="bottom"
+            sideOffset={8}
+          >
+            <Button
               type="button"
+              variant={isFocusMode ? 'secondary' : 'ghost'}
+              size="icon-sm"
               onClick={onToggleFocusMode}
               aria-label={isFocusMode ? 'Exit focus mode' : 'Enter focus mode'}
               aria-pressed={isFocusMode}
-              className={`w-9 h-9 flex items-center justify-center rounded-xl border transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
-                isFocusMode
-                  ? 'text-foreground bg-muted border-border/80'
-                  : 'text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/70'
-              }`}
             >
               <FocusIcon className="w-[17px] h-[17px]" />
-            </button>
-          </Tooltip>
+            </Button>
+          </SimpleTooltip>
         </div>
 
-        {/* Mobile: sleek single-button theme toggle to keep the bar airy */}
-        <button
-          type="button"
-          onClick={onToggleColorScheme}
-          aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="md:hidden min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        <SimpleTooltip
+          content={isDarkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+          side="bottom"
+          sideOffset={8}
         >
-          {isDarkMode ? <SunIcon className="w-[18px] h-[18px]" /> : <MoonIcon className="w-[18px] h-[18px]" />}
-        </button>
+          <span className="inline-flex">
+            <AnimatedThemeToggler
+              isDark={isDarkMode}
+              onToggle={onToggleColorScheme}
+              className="size-10 sm:size-8"
+            />
+          </span>
+        </SimpleTooltip>
 
-        {/* Desktop: refined segmented light/dark selector */}
-        <div className="hidden md:block">
-          <ThemeSelector isDarkMode={isDarkMode} onToggle={onToggleColorScheme} compact />
-        </div>
+        <Separator orientation="vertical" className="hidden sm:block h-4" />
 
-        <div className="hidden sm:block h-4 w-px bg-border/70 flex-shrink-0" aria-hidden="true" />
-
-        {/* Primary Action: New Chat */}
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="min-w-[44px] min-h-[44px] h-11 w-11 sm:min-w-0 sm:min-h-[36px] sm:h-9 sm:w-auto sm:px-3.5 flex items-center justify-center gap-1.5 bg-primary text-primary-foreground rounded-xl hover:bg-primary/90 active:scale-[0.97] transition-all duration-150 text-[13px] font-medium shadow-xs whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          title="New Chat (⌘+Shift+N)"
-          aria-label="Start new chat"
+        <SimpleTooltip
+          content={
+            <span className="inline-flex items-center gap-1.5">
+              <span>New Chat</span>
+              <Kbd>⌘⇧N</Kbd>
+            </span>
+          }
+          side="bottom"
+          sideOffset={8}
         >
-          <PlusIcon className="w-[18px] h-[18px] sm:w-4 sm:h-4 stroke-[2.2]" />
-          <span className="hidden sm:inline">New Chat</span>
-        </button>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={onNewChat}
+            aria-label="Start new chat"
+            className="h-10 w-10 p-0 sm:h-9 sm:w-auto sm:px-3.5 rounded-xl"
+          >
+            <PlusIcon className="w-4 h-4 stroke-[2.2]" />
+            <span className="hidden sm:inline">New Chat</span>
+          </Button>
+        </SimpleTooltip>
       </div>
     </header>
   );

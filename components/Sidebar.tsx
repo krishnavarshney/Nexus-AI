@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import ReactDOM from 'react-dom';
 import { type Conversation, type ViewMode, Role, type ModelOutput, type Folder } from '../types';
+import { SimpleTooltip } from './ui/tooltip';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './ui/alert-dialog';
 import {
   NexusAILogo,
   BotIcon,
@@ -962,30 +972,32 @@ interface ConfirmationModalProps {
   onConfirm: () => void;
   onCancel: () => void;
 }
-const ConfirmationModal: React.FC<ConfirmationModalProps> = ({ title, message, onConfirm, onCancel }) =>
-  ReactDOM.createPortal(
-    <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4" aria-modal="true" role="dialog">
-      <div className="bg-card rounded-2xl p-6 shadow-2xl max-w-sm w-full border border-border">
-        <h3 className="text-lg font-semibold text-card-foreground">{title}</h3>
-        <p className="text-sm text-muted-foreground mt-2">{message}</p>
-        <div className="flex justify-end gap-3 mt-6">
-          <button
-            onClick={onCancel}
-            className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-secondary hover:bg-secondary/80 text-secondary-foreground transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onConfirm}
-            className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-red-600 hover:bg-red-500 text-white transition-colors"
-          >
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
+const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
+  title,
+  message,
+  onConfirm,
+  onCancel,
+}) => (
+  <AlertDialog
+    open
+    onOpenChange={(open) => {
+      if (!open) onCancel();
+    }}
+  >
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{message}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="destructive" onClick={onConfirm}>
+          Delete
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+);
 
 interface TooltipProps {
   content: React.ReactNode;
@@ -993,30 +1005,13 @@ interface TooltipProps {
   side?: 'top' | 'bottom' | 'left' | 'right';
   sideOffset?: number;
 }
-export const Tooltip: React.FC<TooltipProps> = ({ content, children, side = 'top', sideOffset = 4 }) => {
-  const triggerRef = useRef<HTMLElement>(null);
-  const canHover = () => typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
-  const show = () => {
-    if (!triggerRef.current || !canHover()) return;
-    window.dispatchEvent(
-      new CustomEvent('show-tooltip', {
-        bubbles: true,
-        composed: true,
-        detail: { content, triggerEl: triggerRef.current, side, sideOffset },
-      })
-    );
-  };
-  const hide = () => window.dispatchEvent(new CustomEvent('hide-tooltip', { bubbles: true, composed: true }));
-  const handleClick = (e: React.MouseEvent) => {
-    hide();
-    if ((children.props as any).onClick) (children.props as any).onClick(e);
-  };
-  return React.cloneElement(children as React.ReactElement<any>, {
-    ref: triggerRef,
-    onMouseEnter: show,
-    onMouseLeave: hide,
-    onFocus: show,
-    onBlur: hide,
-    onClick: handleClick,
-  });
-};
+export const Tooltip: React.FC<TooltipProps> = ({
+  content,
+  children,
+  side = 'top',
+  sideOffset = 6,
+}) => (
+  <SimpleTooltip content={content} side={side} sideOffset={sideOffset}>
+    {children}
+  </SimpleTooltip>
+);

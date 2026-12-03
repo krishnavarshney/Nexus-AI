@@ -1,16 +1,47 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, createContext, useContext, ReactNode, Suspense } from 'react';
-import ReactDOM from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useCallback, useMemo, ReactNode, Suspense } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
-import { type Conversation, type Message, Role, type ViewMode, type ModelId, type ReasoningMode, type ToastMessage, type Command, type CanvasBlock, type CanvasBlockType, type MemoryItem, type MemoryType, type RAGDocument, type RAGStatus, ResponseVersion, type ModelConfig, ApiKeys, type PromptContext, type Folder, AgenticTrace, Theme, SettingsTab, FontSize, UIFont, ModelIconStyle, TypingSpeed, AnimationStyle, type MCPServer, type Tone } from './types';
+import {
+  type Message,
+  type ViewMode,
+  type ModelId,
+  type ReasoningMode,
+  type Command,
+  type CanvasBlockType,
+  type MemoryType,
+  type ResponseVersion,
+  type ModelConfig,
+  type PromptContext,
+  type Theme,
+  type SettingsTab,
+  type Tone,
+} from './types';
 import { CommandPalette } from './components/CommandPalette';
 import { ModelSettingsModal } from './components/ModelSettingsModal';
 import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { SearchResultsPanel } from './components/SearchResultsPanel';
 import { ContextViewer } from './components/ContextViewer';
 import { UserProfileModal } from './components/UserProfileModal';
-import { CheckCircle2, InfoIcon, LaptopIcon, MoonIcon, PlusIcon, PlugZapIcon, SettingsIcon, SunIcon, TrashIcon, XCircle, SmileIcon, XIcon, PaletteIcon, MessageCircleIcon, DatabaseIcon, BrainCircuitIcon, CanvasIcon, ChatIcon, FileUpIcon, TuneIcon, EditIcon, PanelLeftOpen, CaseSensitiveIcon, DownloadIcon, UploadIcon, GitForkIcon, ZapIcon, MenuIcon, FocusIcon, MessageSquareIcon, BotIcon } from './components/Icons';
+import {
+  PlusIcon,
+  PlugZapIcon,
+  SettingsIcon,
+  SmileIcon,
+  PaletteIcon,
+  MessageCircleIcon,
+  BrainCircuitIcon,
+  CanvasIcon,
+  ChatIcon,
+  FileUpIcon,
+  PanelLeftOpen,
+  GitForkIcon,
+  ZapIcon,
+  BotIcon,
+  TuneIcon,
+  FocusIcon,
+  SunIcon,
+} from './components/Icons';
 import { useTools } from './hooks/useTools';
 import { useConversations } from './hooks/useConversations';
 import { useAutomations } from './hooks/useAutomations';
@@ -22,11 +53,9 @@ import { HtmlPreviewPanel } from './components/HtmlPreviewPanel';
 import { useModelCatalog } from './hooks/useModelCatalog';
 import { AuthPage } from './components/auth/AuthPage';
 import { OnboardingModal } from './components/onboarding/OnboardingModal';
-import { toastVariants } from './lib/variants';
 import {
   ChatViewSkeleton,
   CanvasViewSkeleton,
-  GraphViewSkeleton,
   MemoryPanelSkeleton,
   RAGPanelSkeleton,
   AutomationViewSkeleton,
@@ -36,6 +65,19 @@ import {
 import { SettingsPanel } from './components/SettingsPanel';
 import { GraphView } from './components/GraphView';
 import { AgentBuilderView } from './components/AgentBuilderView';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './components/ui/alert-dialog';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './components/ui/sheet';
+import { Button } from './components/ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty';
 
 const isDynamicImportError = (error: unknown): boolean => {
     const msg = error instanceof Error ? error.message : String(error ?? '');
@@ -95,94 +137,9 @@ const ToolsPanel = lazyWithRetry(() => import('./components/ToolsPanel').then(mo
 const AutomationView = lazyWithRetry(() => import('./components/AutomationView').then(module => ({ default: module.AutomationView })), 'AutomationView');
 const PromptEngineeringView = lazyWithRetry(() => import('./components/PromptEngineeringView').then(module => ({ default: module.PromptEngineeringView })), 'PromptEngineeringView');
 
-// A simple UUID generator since we cannot add external libraries.
-const simpleUuid = () => `id-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-
 import { formatErrorMessage } from './lib/utils';
 import { SettingsProvider, ToastProvider, useSettingsContext, useToast } from './contexts/AppContexts';
 export { SettingsProvider, ToastProvider, useSettingsContext, useToast };
-
-
-const TooltipRenderer: React.FC = () => {
-    const [data, setData] = useState<{ content: React.ReactNode; triggerEl: HTMLElement | null; side: 'top' | 'bottom' | 'left' | 'right'; sideOffset: number; } | null>(null);
-    const [visible, setVisible] = useState(false);
-    const tooltipRef = useRef<HTMLDivElement>(null);
-    const hideTimeoutRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        const handleShow = (e: CustomEvent) => {
-            if (typeof window !== 'undefined' && !window.matchMedia('(hover: hover)').matches) {
-                return;
-            }
-            if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-            hideTimeoutRef.current = null;
-            setData(e.detail);
-            setVisible(true);
-        };
-        const handleHide = () => {
-            hideTimeoutRef.current = window.setTimeout(() => setVisible(false), 100);
-        };
-        window.addEventListener('show-tooltip', handleShow as EventListener);
-        window.addEventListener('hide-tooltip', handleHide as EventListener);
-        return () => {
-             window.removeEventListener('show-tooltip', handleShow as EventListener);
-             window.removeEventListener('hide-tooltip', handleHide as EventListener);
-             if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-        };
-    }, []);
-
-    useEffect(() => {
-        if (visible && data?.triggerEl && tooltipRef.current) {
-            const { triggerEl, side, sideOffset } = data;
-            const triggerRect = triggerEl.getBoundingClientRect();
-            const tooltipNode = tooltipRef.current;
-            const { offsetHeight: tooltipHeight, offsetWidth: tooltipWidth } = tooltipNode;
-            let top = 0, left = 0;
-            switch (side) {
-                case 'bottom': top = triggerRect.bottom + sideOffset; left = triggerRect.left + triggerRect.width / 2 - tooltipWidth / 2; break;
-                case 'left': top = triggerRect.top + triggerRect.height / 2 - tooltipHeight / 2; left = triggerRect.left - tooltipWidth - sideOffset; break;
-                case 'right': top = triggerRect.top + triggerRect.height / 2 - tooltipHeight / 2; left = triggerRect.right + sideOffset; break;
-                default: top = triggerRect.top - tooltipHeight - sideOffset; left = triggerRect.left + triggerRect.width / 2 - tooltipWidth / 2; break;
-            }
-            if (left < 4) left = 4;
-            if (left + tooltipWidth > window.innerWidth) left = window.innerWidth - tooltipWidth - 4;
-            if (top < 4) top = 4;
-            if (top + tooltipHeight > window.innerHeight) top = window.innerHeight - tooltipHeight - 4;
-            tooltipNode.style.top = `${top}px`;
-            tooltipNode.style.left = `${left}px`;
-        }
-    }, [visible, data]);
-    
-    if (!data) return null;
-    
-    return ReactDOM.createPortal(<div ref={tooltipRef} className={`tooltip ${visible ? 'visible' : ''}`}>{data.content}</div>, document.body);
-};
-
-
-const ConfirmationModal: React.FC<{ title: string; message: string; onConfirm: () => void; onCancel: () => void; }> = ({ title, message, onConfirm, onCancel }) => {
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onCancel();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onCancel]);
-
-    return ReactDOM.createPortal(
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-[80] flex items-center justify-center p-4" aria-modal="true" role="dialog" onClick={onCancel}>
-            <div className="bg-card rounded-xl p-5 sm:p-6 shadow-2xl max-w-sm w-full border border-border" onClick={e => e.stopPropagation()}>
-                <h3 className="text-base sm:text-lg font-semibold text-card-foreground">{title}</h3>
-                <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{message}</p>
-                <div className="flex justify-end gap-2.5 mt-6">
-                    <button type="button" onClick={onCancel} className="min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium bg-secondary hover:bg-secondary/80 text-secondary-foreground transition-colors">Cancel</button>
-                    <button type="button" onClick={onConfirm} className="min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium bg-red-600 hover:bg-red-500 text-white transition-colors">Delete</button>
-                </div>
-            </div>
-        </div>,
-        document.body
-    );
-};
-
 
 class ViewErrorBoundary extends React.Component<
     { resetKey: string; onReturnHome: () => void; children: ReactNode },
@@ -209,15 +166,18 @@ class ViewErrorBoundary extends React.Component<
     render() {
         if (this.state.hasError) {
             return (
-                <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-background">
-                    <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 shadow-sm">
-                        <h2 className="text-lg font-semibold text-foreground">Unable to load view</h2>
-                        <p className="mt-2 text-sm text-muted-foreground break-words">
-                            {this.state.message || 'An unexpected error occurred.'}
-                        </p>
-                        <div className="mt-5 flex items-center justify-center gap-2.5">
-                            <button
+                <div className="h-full w-full flex items-center justify-center p-6 bg-background">
+                    <Empty className="max-w-md flex-initial">
+                        <EmptyHeader>
+                            <EmptyTitle>Unable to load view</EmptyTitle>
+                            <EmptyDescription>
+                                {this.state.message || 'An unexpected error occurred.'}
+                            </EmptyDescription>
+                        </EmptyHeader>
+                        <EmptyContent className="flex-row justify-center">
+                            <Button
                                 type="button"
+                                size="sm"
                                 onClick={() => {
                                     if (isDynamicImportError(this.state.message)) {
                                         window.location.reload();
@@ -225,22 +185,22 @@ class ViewErrorBoundary extends React.Component<
                                     }
                                     this.setState({ hasError: false, message: '' });
                                 }}
-                                className="min-h-[40px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
                             >
                                 Try Again
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                                 type="button"
+                                variant="outline"
+                                size="sm"
                                 onClick={() => {
                                     this.setState({ hasError: false, message: '' });
                                     this.props.onReturnHome();
                                 }}
-                                className="min-h-[40px] px-4 rounded-lg border border-border bg-background text-foreground text-sm font-medium hover:bg-muted transition-colors"
                             >
                                 Back to Home
-                            </button>
-                        </div>
-                    </div>
+                            </Button>
+                        </EmptyContent>
+                    </Empty>
                 </div>
             );
         }
@@ -678,6 +638,18 @@ const App: React.FC = () => {
             breadcrumbs: c.folderId ? [convos.folders.find(f => f.id === c.folderId)?.name || ''] : [],
         }));
         
+        const modelCommands = allModels.slice(0, 8).map(m => ({
+            id: `model-${m.id}`,
+            label: `Switch model to ${m.name}`,
+            subtitle: m.provider,
+            action: () => {
+                setActiveModels([m.id]);
+                showToast({ message: `Switched active model to ${m.name}.`, type: 'info' });
+            },
+            icon: <BotIcon className="w-4 h-4" />,
+            section: 'Models',
+        }));
+
         const themeCommands = THEMES.map(t => ({
             id: `theme-${t.id}`,
             label: `Set theme to ${t.name}`,
@@ -687,14 +659,18 @@ const App: React.FC = () => {
         }));
 
         return [
-            { id: 'new-chat', label: 'New Chat', subtitle: '⌘+Shift+N', action: () => handleNewChat(), icon: <PlusIcon className="w-4 h-4" />, section: 'Actions' },
-            { id: 'toggle-history', label: 'Toggle History Panel', subtitle: '⌘+B', action: () => setIsHistoryPanelCollapsed(c => !c), icon: <PanelLeftOpen className="w-4 h-4" />, section: 'Actions' },
+            { id: 'new-chat', label: 'New Chat', subtitle: '⌘⇧N', action: () => handleNewChat(), icon: <PlusIcon className="w-4 h-4" />, section: 'Actions' },
+            { id: 'toggle-history', label: 'Toggle Sidebar', subtitle: '⌘B', action: () => setIsHistoryPanelCollapsed(c => !c), icon: <PanelLeftOpen className="w-4 h-4" />, section: 'Actions' },
+            { id: 'toggle-focus', label: isFocusMode ? 'Exit Focus Mode' : 'Enter Focus Mode', subtitle: '⌘.', action: () => setIsFocusMode(f => !f), icon: <FocusIcon className="w-4 h-4" />, section: 'Actions' },
+            { id: 'toggle-color-scheme', label: isDarkMode ? 'Switch to Light Theme' : 'Switch to Dark Theme', action: () => handleToggleColorScheme(), icon: <SunIcon className="w-4 h-4" />, section: 'Actions' },
+            { id: 'model-params', label: 'Model Parameters', action: () => setIsModelSettingsOpen(true), icon: <TuneIcon className="w-4 h-4" />, section: 'Actions' },
             { id: 'edit-profile', label: 'Edit User Profile', action: () => setIsProfileModalOpen(true), icon: <SmileIcon className="w-4 h-4" />, section: 'Actions' },
             ...navCommands,
+            ...modelCommands,
             ...conversationCommands,
             ...themeCommands,
         ];
-    }, [handleNewChat, isDarkMode, handleToggleColorScheme, setViewMode, convos.conversations, convos.folders, convos.setActiveConversationId, setTheme]);
+    }, [handleNewChat, isDarkMode, isFocusMode, handleToggleColorScheme, setViewMode, convos.conversations, convos.folders, convos.setActiveConversationId, setTheme, allModels, showToast]);
     
     const isCurrentConversationGenerating = convos.activeConversationId ? convos.generatingConversations.has(convos.activeConversationId) : false;
     const isAnyGenerating = convos.generatingConversations.size > 0;
@@ -706,7 +682,7 @@ const App: React.FC = () => {
         onStartSuggestedPrompt: handleStartSuggestedPrompt,
         isGenerating: isCurrentConversationGenerating, 
         isAnyGenerating: isAnyGenerating,
-        onStopGeneration: () => convos.stopGenerationRef.current = true, 
+        onStopGeneration: () => convos.handleStopGeneration(convos.activeConversationId), 
         onRegenerate: convos.handleRegenerate, 
         onEditMessage: (id: string, content: string) => convos.handleEditMessage(id, content, activeModels), 
         onDeleteMessage: convos.handleDeleteMessage, 
@@ -781,11 +757,24 @@ const App: React.FC = () => {
         const currentConversation = convos.activeConversation;
         
         const renderPlaceholder = (view: ViewMode) => (
-            <div className="h-full w-full flex flex-col items-center justify-center text-muted-foreground p-8 text-center bg-muted/30">
-                <div className="bg-background/50 p-6 rounded-full border-2 border-dashed border-border mb-6"><GitForkIcon className="w-12 h-12 text-primary/70" /></div>
-                <h2 className="text-xl font-semibold text-foreground">This View Requires a Conversation</h2>
-                <p className="mt-2 max-w-md">The '{view}' view is context-specific. Please select an existing chat from the history panel or start a new one to continue.</p>
-                <button onClick={() => handleNewChat()} className="mt-6 flex items-center justify-center bg-primary text-primary-foreground rounded-lg py-2 px-4 hover:bg-primary/90 text-sm font-medium"><PlusIcon className="w-4 h-4 mr-2" />Start New Chat</button>
+            <div className="h-full w-full flex items-center justify-center p-8 bg-muted/20">
+                <Empty className="max-w-md flex-initial">
+                    <EmptyHeader>
+                        <EmptyMedia>
+                            <GitForkIcon className="size-5" />
+                        </EmptyMedia>
+                        <EmptyTitle>This View Requires a Conversation</EmptyTitle>
+                        <EmptyDescription>
+                            The &ldquo;{view}&rdquo; view is context-specific. Select an existing chat from the sidebar or start a new one to continue.
+                        </EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                        <Button type="button" size="sm" onClick={() => handleNewChat()}>
+                            <PlusIcon className="w-4 h-4" />
+                            <span>Start New Chat</span>
+                        </Button>
+                    </EmptyContent>
+                </Empty>
             </div>
         );
 
@@ -922,9 +911,13 @@ const App: React.FC = () => {
                         onImportSkillMarkdown={agentStore.importSkillMarkdown}
                         onAddMcpServer={tools.handleAddMcpServer}
                         onTestMcpServer={tools.handleTestMcpServer}
+                        onAuthorizeMcpServer={tools.handleAuthorizeMcpServer}
+                        onDisconnectMcpOAuth={tools.handleDisconnectMcpOAuth}
+                        authenticatingServerIds={tools.authenticatingServerIds}
+                        pendingMcpAuthUrls={tools.pendingAuthUrls}
                         onToggleMcpServer={tools.handleToggleMcpServer}
                         onDeleteMcpServer={tools.handleDeleteMcpServer}
-                        onOpenMcpSettings={() => handleNavigateToSettings('mcp-server-url')}
+                        onOpenMcpSettings={() => handleNavigateToSettings('mcp-servers')}
                     />
                 );
             case 'canvas': 
@@ -973,7 +966,12 @@ const App: React.FC = () => {
             case 'automation': 
                 return (
                     <Suspense fallback={<AutomationViewSkeleton />}>
-                        <AutomationView />
+                        <AutomationView
+                            workflows={automations.workflows}
+                            addWorkflow={automations.addWorkflow}
+                            updateWorkflow={automations.updateWorkflow}
+                            deleteWorkflow={automations.deleteWorkflow}
+                        />
                     </Suspense>
                 );
             case 'tools': 
@@ -1004,8 +1002,12 @@ const App: React.FC = () => {
                         onToggleMcpTool={tools.handleToggleMcpTool}
                         onDeleteMcpServer={tools.handleDeleteMcpServer}
                         onTestMcpServer={tools.handleTestMcpServer}
+                        onAuthorizeMcpServer={tools.handleAuthorizeMcpServer}
+                        onDisconnectMcpOAuth={tools.handleDisconnectMcpOAuth}
                         onCallMcpTool={tools.handleCallMcpTool}
                         testingMcpServerIds={tools.testingServerIds}
+                        authenticatingMcpServerIds={tools.authenticatingServerIds}
+                        pendingMcpAuthUrls={tools.pendingAuthUrls}
                         onExportData={handleExportData}
                         onImportData={handleImportData}
                         onClearAllData={handleClearAllData}
@@ -1081,13 +1083,18 @@ const App: React.FC = () => {
             <AnimatePresence>
                 {showOnboarding && <OnboardingModal onComplete={handleOnboardingComplete} userName={userName} />}
             </AnimatePresence>
-            <TooltipRenderer />
-            <AnimatePresence>
-                {isCommandPaletteOpen && <CommandPalette isOpen={isCommandPaletteOpen} onClose={() => setIsCommandPaletteOpen(false)} commands={commands} onAiSearch={(query) => handleSendMessage(query)} />}
-            </AnimatePresence>
-            {isModelSettingsOpen && (
-                <ModelSettingsModal isOpen={isModelSettingsOpen} onClose={() => setIsModelSettingsOpen(false)} config={configForModal} onSave={handleUpdateModelConfig} />
-            )}
+            <CommandPalette
+                isOpen={isCommandPaletteOpen}
+                onClose={() => setIsCommandPaletteOpen(false)}
+                commands={commands}
+                onAiSearch={(query) => handleSendMessage(query)}
+            />
+            <ModelSettingsModal
+                isOpen={isModelSettingsOpen}
+                onClose={() => setIsModelSettingsOpen(false)}
+                config={configForModal}
+                onSave={handleUpdateModelConfig}
+            />
             {isModelSelectorOpen && (
                 <ModelSelectorModal
                     isOpen={isModelSelectorOpen}
@@ -1107,73 +1114,82 @@ const App: React.FC = () => {
                     onSyncModels={handleSyncModels}
                 />
             )}
-            <AnimatePresence>
-                {isProfileModalOpen && (
-                    <UserProfileModal
-                        isOpen={isProfileModalOpen}
-                        onClose={() => setIsProfileModalOpen(false)}
-                        onSave={handleSaveProfile}
-                        onLogout={handleLogout}
-                        onResetWorkspace={handleResetWorkspace}
-                        userName={userName}
-                        userAvatar={userAvatar}
-                        userEmail={userEmail}
-                        userBio={userBio}
-                    />
-                )}
-            </AnimatePresence>
-            <AnimatePresence>
-                {searchResultsPanel.isOpen && <SearchResultsPanel isOpen={searchResultsPanel.isOpen} onClose={() => setSearchResultsPanel(p => ({ ...p, isOpen: false }))} sources={searchResultsPanel.sources} />}
-            </AnimatePresence>
-            <AnimatePresence>
-                {contextViewerData && <ContextViewer data={contextViewerData?.context ?? null} sources={contextViewerData?.sources} onClose={() => setContextViewerData(null)} />}
-            </AnimatePresence>
-            <AnimatePresence>
-                {tokenizerPanel.isOpen && <TokenizerPanel isOpen={tokenizerPanel.isOpen} onClose={() => setTokenizerPanel({ isOpen: false, text: ''})} text={tokenizerPanel.text} />}
-            </AnimatePresence>
-            <AnimatePresence>
-                {htmlPreview.isOpen && <HtmlPreviewPanel isOpen={htmlPreview.isOpen} onClose={handleCloseHtmlPreview} htmlContent={htmlPreview.content} />}
-            </AnimatePresence>
-            {deleteRequest && (
-                <ConfirmationModal
-                    title="Delete Conversation"
-                    message={`Are you sure you want to delete "${deleteRequest.title}"? This action cannot be undone.`}
-                    onConfirm={() => {
-                        convos.handleDeleteConversation(deleteRequest.id);
-                        setDeleteRequest(null);
-                    }}
-                    onCancel={() => setDeleteRequest(null)}
-                />
-            )}
+            <UserProfileModal
+                isOpen={isProfileModalOpen}
+                onClose={() => setIsProfileModalOpen(false)}
+                onSave={handleSaveProfile}
+                onLogout={handleLogout}
+                onResetWorkspace={handleResetWorkspace}
+                userName={userName}
+                userAvatar={userAvatar}
+                userEmail={userEmail}
+                userBio={userBio}
+            />
+            <SearchResultsPanel
+                isOpen={searchResultsPanel.isOpen}
+                onClose={() => setSearchResultsPanel(p => ({ ...p, isOpen: false }))}
+                sources={searchResultsPanel.sources}
+            />
+            <ContextViewer
+                data={contextViewerData?.context ?? null}
+                sources={contextViewerData?.sources}
+                onClose={() => setContextViewerData(null)}
+            />
+            <TokenizerPanel
+                isOpen={tokenizerPanel.isOpen}
+                onClose={() => setTokenizerPanel({ isOpen: false, text: '' })}
+                text={tokenizerPanel.text}
+            />
+            <HtmlPreviewPanel
+                isOpen={htmlPreview.isOpen}
+                onClose={handleCloseHtmlPreview}
+                htmlContent={htmlPreview.content}
+            />
+            <AlertDialog
+                open={Boolean(deleteRequest)}
+                onOpenChange={(open) => {
+                    if (!open) setDeleteRequest(null);
+                }}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete Conversation</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Are you sure you want to delete &ldquo;{deleteRequest?.title}&rdquo;? This action cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel onClick={() => setDeleteRequest(null)}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="destructive"
+                            onClick={() => {
+                                if (deleteRequest) convos.handleDeleteConversation(deleteRequest.id);
+                                setDeleteRequest(null);
+                            }}
+                        >
+                            Delete
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             
             {!isMobile && <Sidebar {...sidebarProps} />}
 
-            <AnimatePresence>
-                {isMobile && isMobileMenuOpen && (
-                    <>
-                        <motion.div
-                            className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-30"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            onClick={() => setIsMobileMenuOpen(false)}
+            {isMobile && (
+                <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+                    <SheetContent side="left" showCloseButton={false} className="p-0 w-[86vw] max-w-sm border-r border-border">
+                        <SheetHeader className="sr-only">
+                            <SheetTitle>Workspace Navigation</SheetTitle>
+                            <SheetDescription>Switch views, browse conversations, and manage folders.</SheetDescription>
+                        </SheetHeader>
+                        <Sidebar
+                            {...sidebarProps}
+                            isHistoryPanelCollapsed={false}
+                            onCloseMenu={() => setIsMobileMenuOpen(false)}
                         />
-                        <motion.div
-                            className="fixed inset-y-0 left-0 z-40 flex h-full max-h-[100dvh] max-w-[88vw]"
-                            initial={{ x: '-100%' }}
-                            animate={{ x: '0%' }}
-                            exit={{ x: '-100%' }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 42 }}
-                        >
-                            <Sidebar
-                                {...sidebarProps}
-                                isHistoryPanelCollapsed={false}
-                                onCloseMenu={() => setIsMobileMenuOpen(false)}
-                            />
-                        </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
+                    </SheetContent>
+                </Sheet>
+            )}
 
             <div className="flex flex-col flex-1 min-w-0 min-h-0 h-full overflow-hidden">
                 <Header 

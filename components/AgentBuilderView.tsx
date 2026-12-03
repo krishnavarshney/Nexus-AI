@@ -12,7 +12,7 @@ import {
   type WorkspaceConnectorId,
 } from '../types';
 import { motion } from 'framer-motion';
-import { Globe, ExternalLink, SlidersHorizontal, Layers, Bot, Sparkles, Plug } from 'lucide-react';
+import { Globe, ExternalLink, SlidersHorizontal, Layers, Bot, Sparkles, Plug, LogIn, LogOut, ShieldCheck } from 'lucide-react';
 import { OrchestratorStudio } from './OrchestratorStudio';
 import { DeleteButton, AnimatedCounter } from './ui/rare';
 import {
@@ -89,6 +89,10 @@ interface AgentBuilderViewProps {
   onActivateOrchestratorInChat: (harnessId: string | null, launchToChat?: boolean) => void;
   onAddMcpServer: (name: string, url: string, authHeader?: string) => Promise<void>;
   onTestMcpServer: (serverId: string) => Promise<void>;
+  onAuthorizeMcpServer?: (serverId: string) => Promise<void>;
+  onDisconnectMcpOAuth?: (serverId: string) => Promise<void>;
+  authenticatingServerIds?: Set<string>;
+  pendingMcpAuthUrls?: Record<string, string>;
   onToggleMcpServer: (serverId: string) => void;
   onDeleteMcpServer: (serverId: string) => void;
   onOpenMcpSettings: () => void;
@@ -169,6 +173,10 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
   onActivateOrchestratorInChat,
   onAddMcpServer,
   onTestMcpServer,
+  onAuthorizeMcpServer,
+  onDisconnectMcpOAuth,
+  authenticatingServerIds,
+  pendingMcpAuthUrls,
   onToggleMcpServer,
   onDeleteMcpServer,
   onOpenMcpSettings,
@@ -967,6 +975,7 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                             size="md"
                             ariaLabel={`Delete ${selectedAgent.name}`}
                             onConfirm={() => onDeleteAgent(selectedAgent.id)}
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] border border-border bg-background rounded-xl"
                           />
                         )}
                       </div>
@@ -2210,6 +2219,14 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                   <div className="space-y-3">
                     {mcpServers.map((srv) => {
                       const isTesting = testingServerIds.has(srv.id);
+                      const isAuthenticating = authenticatingServerIds?.has(srv.id) ?? false;
+                      const pendingAuthUrl = pendingMcpAuthUrls?.[srv.id];
+                      const needsOAuthSignIn =
+                        srv.url !== 'builtin://nexus-mcp' &&
+                        (srv.status === 'auth_required' ||
+                          (srv.status === 'offline' &&
+                            typeof srv.error === 'string' &&
+                            /sign\s*in|401|unauthori[sz]ed|oauth|authenticate/i.test(srv.error)));
                       const isBoundToSelected =
                         selectedAgent &&
                         (selectedAgent.connectors.bindAllActiveMcp
@@ -2227,15 +2244,23 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                                     srv.status === 'online'
                                       ? 'bg-emerald-500'
-                                      : srv.status === 'offline'
-                                        ? 'bg-red-500'
-                                        : 'bg-amber-500'
+                                      : needsOAuthSignIn
+                                        ? 'bg-amber-500'
+                                        : srv.status === 'offline'
+                                          ? 'bg-red-500'
+                                          : 'bg-amber-500'
                                   }`}
                                 />
                                 <h3 className="text-sm font-semibold">{srv.name}</h3>
                                 <span className="text-[11px] px-2 py-0.5 rounded bg-muted text-muted-foreground">
-                                  {srv.status}
+                                  {needsOAuthSignIn ? 'sign-in required' : srv.status}
                                 </span>
+                                {srv.status === 'online' && srv.oauth?.authorized && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    OAuth
+                                  </span>
+                                )}
                                 <span className="text-[11px] font-mono text-muted-foreground">
                                   {srv.toolCount || srv.tools?.length || 0} tools
                                 </span>
@@ -2244,7 +2269,37 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                                 {srv.url}
                               </p>
                               {srv.error && (
-                                <p className="text-xs text-red-500 mt-1">{srv.error}</p>
+                                <p className={`text-xs mt-1 ${needsOAuthSignIn ? 'text-amber-700 dark:text-amber-300' : 'text-red-500'}`}>
+                                  {srv.error}
+                                </p>
+                              )}
+                              {needsOAuthSignIn && onAuthorizeMcpServer && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isAuthenticating || isTesting}
+                                    onClick={() => void onAuthorizeMcpServer(srv.id)}
+                                    className="min-h-[40px] px-3.5 rounded-xl bg-foreground text-background hover:opacity-90 disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-1.5"
+                                  >
+                                    {isAuthenticating ? (
+                                      <RefreshCwIcon className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <LogIn className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>{isAuthenticating ? 'Waiting for sign-in...' : 'Sign in to Connect'}</span>
+                                  </button>
+                                  {isAuthenticating && pendingAuthUrl && (
+                                    <a
+                                      href={pendingAuthUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="min-h-[40px] px-3 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1.5"
+                                    >
+                                      <span>Open Sign-In Page</span>
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                </div>
                               )}
                             </div>
 
@@ -2260,6 +2315,16 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                                   }`}
                                 >
                                   {isBoundToSelected ? `Bound to ${selectedAgent.name}` : 'Bind to Agent'}
+                                </button>
+                              )}
+                              {srv.oauth?.authorized && onDisconnectMcpOAuth && (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDisconnectMcpOAuth(srv.id)}
+                                  className="min-h-[34px] px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1.5"
+                                >
+                                  <LogOut className="w-3.5 h-3.5" />
+                                  Sign out
                                 </button>
                               )}
                               <button
@@ -2335,27 +2400,32 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
         )}
       </div>
 
-      {/* ================= CREATE AGENT MODAL ================= */}
+      {/* ================= CREATE AGENT MODAL (Adaptive Bottom Sheet on Mobile) ================= */}
       {isCreateModalOpen && (
         <div
-          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setIsCreateModalOpen(false)}
         >
           <div
-            className="w-full max-w-2xl max-h-[90dvh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-              <div>
+            {/* Mobile drag indicator */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+            </div>
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
                 <h2 className="text-base font-semibold">Create New Agent</h2>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground truncate">
                   Define your agent's goal, system instructions, skills, and connectors.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="min-h-[36px] min-w-[36px] rounded-lg hover:bg-muted flex items-center justify-center"
+                className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-muted flex items-center justify-center shrink-0"
+                aria-label="Close modal"
               >
                 <XIcon className="w-4 h-4" />
               </button>
@@ -2363,8 +2433,9 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
 
             <form
               onSubmit={handleConfirmCreateAgent}
-              className="flex-1 min-h-0 overflow-y-auto scroll-pane p-5 space-y-4"
+              className="flex-1 min-h-0 flex flex-col overflow-hidden"
             >
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-pane p-4 sm:p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1">
@@ -2577,17 +2648,18 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                 )}
               </div>
 
-              <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
+              </div>
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-border bg-card flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="min-h-[40px] px-4 rounded-lg border border-border bg-background hover:bg-muted text-sm font-medium"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-4 rounded-lg bg-foreground text-background hover:opacity-90 text-sm font-medium"
+                  className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-5 rounded-xl bg-foreground text-background hover:opacity-90 text-sm font-semibold"
                 >
                   Create Agent
                 </button>
@@ -2597,17 +2669,20 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
         </div>
       )}
 
-      {/* ================= SKILL INSPECTOR / EDITOR MODAL ================= */}
+      {/* ================= SKILL INSPECTOR / EDITOR MODAL (Adaptive Bottom Sheet on Mobile) ================= */}
       {inspectingSkill && (
         <div
-          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setInspectingSkill(null)}
         >
           <div
-            className="w-full max-w-2xl max-h-[88dvh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+            </div>
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold truncate">{inspectingSkill.name}</h2>
                 <p className="text-xs font-mono text-muted-foreground truncate">
@@ -2618,13 +2693,14 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
               <button
                 type="button"
                 onClick={() => setInspectingSkill(null)}
-                className="min-h-[36px] min-w-[36px] rounded-lg hover:bg-muted flex items-center justify-center"
+                className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-muted flex items-center justify-center shrink-0"
+                aria-label="Close skill inspector"
               >
                 <XIcon className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto scroll-pane p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-pane p-4 sm:p-5 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Description
@@ -2665,20 +2741,20 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-border flex items-center justify-between gap-2">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-border bg-card flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => handleExportSkillMd(inspectingSkill)}
-                className="min-h-[38px] px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1.5"
+                className="min-h-[40px] px-3 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <DownloadIcon className="w-3.5 h-3.5" />
-                Export SKILL.md
+                <span>Export</span>
               </button>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={() => setInspectingSkill(null)}
-                  className="min-h-[38px] px-3.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium"
+                  className="min-h-[40px] px-3.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium"
                 >
                   Close
                 </button>
@@ -2691,7 +2767,7 @@ export const AgentBuilderView: React.FC<AgentBuilderViewProps> = ({
                     });
                     setInspectingSkill(null);
                   }}
-                  className="min-h-[38px] px-4 rounded-lg bg-foreground text-background text-xs font-medium"
+                  className="min-h-[40px] px-4 rounded-xl bg-foreground text-background text-xs font-semibold"
                 >
                   Save Changes
                 </button>

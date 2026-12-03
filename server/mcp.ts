@@ -14,6 +14,18 @@ export interface ServerMcpToolDescriptor {
   inputSchema?: Record<string, unknown>;
   transport?: ServerMcpTransport;
   authHeader?: string;
+  oauthGrantId?: string;
+}
+
+export class McpAuthRequiredError extends Error {
+  status = 401;
+  wwwAuthenticate?: string;
+
+  constructor(message: string, wwwAuthenticate?: string) {
+    super(message);
+    this.name = 'McpAuthRequiredError';
+    this.wwwAuthenticate = wwwAuthenticate;
+  }
 }
 
 export interface McpConnectResult {
@@ -595,6 +607,12 @@ async function sendMcpJsonRpc(
     } catch {
       if (text && text.length < 240) errDetail = `${errDetail}: ${text}`;
     }
+    if (response.status === 401) {
+      throw new McpAuthRequiredError(
+        errDetail,
+        response.headers.get('www-authenticate') || undefined,
+      );
+    }
     throw new Error(errDetail);
   }
 
@@ -665,6 +683,9 @@ export async function connectAndDiscoverMcpServer(rawUrl: string, authHeader?: s
         })),
     };
   } catch (err) {
+    if (err instanceof McpAuthRequiredError) {
+      throw err;
+    }
     mcpError = err instanceof Error ? err : new Error('MCP JSON-RPC connection failed');
   }
 
@@ -912,6 +933,7 @@ export function buildGeminiToolRegistry(rawTools: unknown): {
       inputSchema: t.inputSchema,
       transport: t.transport,
       authHeader: typeof t.authHeader === 'string' ? t.authHeader : undefined,
+      oauthGrantId: typeof t.oauthGrantId === 'string' ? t.oauthGrantId : undefined,
     });
   }
 

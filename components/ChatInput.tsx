@@ -42,6 +42,19 @@ import { useSettingsContext, useToast } from '../contexts/AppContexts';
 import { useTones } from '../hooks/useTones';
 import { AnimatedCounter } from './ui/rare';
 import { BorderBeam, type BorderBeamColorVariant } from 'border-beam';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { Button } from './ui/button';
+
+const MAX_IMAGE_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Failed to read attached image'));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ChatInputProps {
   onSendMessage: (
@@ -152,19 +165,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [isCreateToneModalOpen, setIsCreateToneModalOpen] = useState(false);
   const [isMobileTrayOpen, setIsMobileTrayOpen] = useState(false);
   const [isOrchestratorMenuOpen, setIsOrchestratorMenuOpen] = useState(false);
-  const orchestratorMenuRef = useRef<HTMLDivElement>(null);
   const [isComposerFocused, setIsComposerFocused] = useState(false);
-
-  useEffect(() => {
-    if (!isOrchestratorMenuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (orchestratorMenuRef.current && !orchestratorMenuRef.current.contains(e.target as Node)) {
-        setIsOrchestratorMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isOrchestratorMenuOpen]);
 
   const resolveModelLabel = useCallback(
     (id: string) => allModels.find((m) => m.id === id)?.name || id,
@@ -237,9 +238,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (attachment?.previewUrl) return () => URL.revokeObjectURL(attachment.previewUrl);
-  }, [attachment]);
+  const attachFileSafely = useCallback(
+    async (file: File) => {
+      const isImage = file.type.startsWith('image/');
+      if (isImage) {
+        if (file.size > MAX_IMAGE_ATTACHMENT_BYTES) {
+          showToast({
+            message: 'Image exceeds the 8 MB limit. Please choose a smaller image.',
+            type: 'warning',
+          });
+          return;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          setAttachment({ type: 'image', file, previewUrl: dataUrl });
+        } catch {
+          showToast({ message: 'Could not read the selected image.', type: 'error' });
+        }
+        return;
+      }
+      setAttachment({ type: 'file', file, previewUrl: '' });
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -257,12 +278,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const isImage = file.type.startsWith('image/');
-      setAttachment({
-        type: isImage ? 'image' : 'file',
-        file,
-        previewUrl: isImage ? URL.createObjectURL(file) : '',
-      });
+      void attachFileSafely(file);
     }
     e.target.value = '';
   };
@@ -397,12 +413,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       e.preventDefault();
       const file = e.clipboardData.files[0];
       if (file) {
-        const isImage = file.type.startsWith('image/');
-        setAttachment({
-          type: isImage ? 'image' : 'file',
-          file,
-          previewUrl: isImage ? URL.createObjectURL(file) : '',
-        });
+        void attachFileSafely(file);
       }
       return;
     }
@@ -512,18 +523,93 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         <span>Analyst</span>
       </ModeToggle>
       {onSelectOrchestrator && (
-        <ModeToggle
-          isActive={Boolean(activeOrchestrator)}
-          onClick={() => setIsOrchestratorMenuOpen((v) => !v)}
-          tooltip={
-            activeOrchestrator
-              ? `Orchestrator active: ${activeOrchestrator.name}`
-              : 'Route chat through a multi-model Orchestration Harness'
-          }
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>{activeOrchestrator ? activeOrchestrator.name : 'Orchestrator'}</span>
-        </ModeToggle>
+        <Popover open={isOrchestratorMenuOpen} onOpenChange={setIsOrchestratorMenuOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeOrchestrator
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-background hover:bg-muted text-muted-foreground hover:text-foreground border-border/80'
+              }`}
+              title={
+                activeOrchestrator
+                  ? `Orchestrator active: ${activeOrchestrator.name}`
+                  : 'Route chat through a multi-model Orchestration Harness'
+              }
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{activeOrchestrator ? activeOrchestrator.name : 'Orchestrator'}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" side="top" sideOffset={8} className="w-80 p-2">
+            <div className="px-2 py-1.5 border-b border-border/60 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Orchestration Harness
+              </span>
+              {onOpenOrchestratorStudio && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    setIsOrchestratorMenuOpen(false);
+                    onOpenOrchestratorStudio();
+                  }}
+                  className="h-auto p-0 text-xs"
+                >
+                  Configure
+                </Button>
+              )}
+            </div>
+
+            <div className="py-1 space-y-0.5 max-h-64 overflow-y-auto scroll-pane">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectOrchestrator(null);
+                  setIsOrchestratorMenuOpen(false);
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors min-h-[38px] cursor-pointer ${
+                  !activeOrchestrator
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                }`}
+              >
+                <span>Off (Direct single model)</span>
+                {!activeOrchestrator && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+
+              {orchestrationHarnesses.map((h) => {
+                const selected = activeOrchestrator?.id === h.id;
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectOrchestrator(h.id);
+                      setIsOrchestratorMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-start justify-between gap-2 transition-colors min-h-[42px] cursor-pointer ${
+                      selected
+                        ? 'bg-primary/10 text-foreground font-medium'
+                        : 'text-foreground hover:bg-accent/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold">{h.name}</div>
+                      <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        {resolveModelLabel(h.plannerModelId)} → {resolveModelLabel(h.executorModelId)}
+                        {h.enableReviewPhase ? ` → ${resolveModelLabel(h.reviewerModelId)}` : ''}
+                      </div>
+                    </div>
+                    {selected && <Check className="w-4 h-4 shrink-0 text-primary mt-0.5" />}
+                  </button>
+                );
+              })}
+            </div>
+          </PopoverContent>
+        </Popover>
       )}
       {onOpenMcpSettings && (
         <ModeToggle
@@ -591,76 +677,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             setSelectedIndex={setSelectedAgentCommandIndex}
           />
 
-          {isOrchestratorMenuOpen && onSelectOrchestrator && (
-            <div
-              ref={orchestratorMenuRef}
-              className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-80 mb-2 rounded-2xl border border-border bg-card shadow-2xl p-2 z-50"
-            >
-              <div className="px-2.5 py-1.5 border-b border-border/60 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Orchestration Harness
-                </span>
-                {onOpenOrchestratorStudio && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsOrchestratorMenuOpen(false);
-                      onOpenOrchestratorStudio();
-                    }}
-                    className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                  >
-                    Configure
-                  </button>
-                )}
-              </div>
-
-              <div className="py-1 space-y-0.5 max-h-64 overflow-y-auto scroll-pane">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectOrchestrator(null);
-                    setIsOrchestratorMenuOpen(false);
-                  }}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs flex items-center justify-between gap-2 transition-colors min-h-[40px] ${
-                    !activeOrchestrator
-                      ? 'bg-muted text-foreground font-medium'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  }`}
-                >
-                  <span>Off (Direct single model)</span>
-                  {!activeOrchestrator && <Check className="w-3.5 h-3.5 shrink-0" />}
-                </button>
-
-                {orchestrationHarnesses.map((h) => {
-                  const selected = activeOrchestrator?.id === h.id;
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectOrchestrator(h.id);
-                        setIsOrchestratorMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl text-xs flex items-start justify-between gap-2 transition-colors min-h-[44px] ${
-                        selected
-                          ? 'bg-blue-500/10 text-foreground font-medium'
-                          : 'text-foreground hover:bg-muted/60'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold">{h.name}</div>
-                        <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-                          {resolveModelLabel(h.plannerModelId)} → {resolveModelLabel(h.executorModelId)}
-                          {h.enableReviewPhase ? ` → ${resolveModelLabel(h.reviewerModelId)}` : ''}
-                        </div>
-                      </div>
-                      {selected && <Check className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* Orchestrator menu now uses Radix Popover anchored to the mode toggle */}
 
           <BorderBeam
             size="md"
