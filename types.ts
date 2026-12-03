@@ -147,6 +147,8 @@ export interface Conversation {
   canvasState?: CanvasState;
   memories?: MemoryItem[];
   longTermSummary?: string;
+  /** Number of leading messages already folded into longTermSummary by the context-window roller. */
+  summaryCoveredCount?: number;
   entities?: string[];
   ragDocuments?: RAGDocument[];
   modelConfig?: ModelConfig;

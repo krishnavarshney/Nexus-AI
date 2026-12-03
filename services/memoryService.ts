@@ -1,5 +1,19 @@
 import { type Message, Role, ApiKeys, ModelId, ModelConfig } from '../types';
 import { generateContent } from './llmService';
+import { getMessageText } from './contextWindow';
+
+// Upper bound on transcript text sent to helper summarization calls.
+const MAX_SUMMARY_INPUT_CHARS = 120_000;
+
+const transcriptOf = (messages: Message[]): string => {
+    const text = messages
+        .map(m => ({ role: m.role === Role.User ? 'User' : 'Assistant', text: getMessageText(m).trim() }))
+        .filter(m => m.text)
+        .map(m => `${m.role}: ${m.text}`)
+        .join('\n\n');
+    // Keep the most recent part if it is too long.
+    return text.length > MAX_SUMMARY_INPUT_CHARS ? text.slice(-MAX_SUMMARY_INPUT_CHARS) : text;
+};
 
 const FAST_GEMINI_HELPER_MODEL: ModelId = 'gemini-3.1-flash-lite';
 
@@ -56,9 +70,9 @@ export const generateSummaryAndEntities = async (
     const model = selectModelForTask(apiKeys);
     if (!model) throw new Error("No suitable API key found for memory generation.");
 
-    const conversationText = messages
-        .map(m => `${m.role}: ${m.content.join('\n')}`)
-        .join('\n\n');
+    // Previously used m.content, which is empty for AI replies (they live in modelOutputs),
+    // so summaries only ever saw the user's side of the conversation.
+    const conversationText = transcriptOf(messages);
 
     const prompt = `Based on the following conversation, provide a concise one-paragraph summary and a list of up to 7 key entities (people, places, topics).
 
@@ -276,4 +290,72 @@ Return the response as a valid JSON array of strings. Each string should be a qu
         console.error("Raw response for follow-ups:", responseJson);
         return []; // Fail silently
     }
+};
+/**
+ * Fold messages that no longer fit in the context window into the running summary.
+ * Returns the updated summary as plain text.
+ */
+export const rollConversationSummary = async (
+    previousSummary: string | undefined,
+    droppedMessages: Message[],
+    apiKeys: ApiKeys
+): Promise<string> => {
+    // Fold the backlog in chunks, oldest first, so nothing is cut off by the input cap.
+    let summary = previousSummary;
+    for (const chunk of chunkByChars(droppedMessages, MAX_SUMMARY_INPUT_CHARS)) {
+        summary = await foldIntoSummary(summary, chunk, apiKeys);
+    }
+    return (summary || '').trim();
+};
+
+const chunkByChars = (messages: Message[], maxChars: number): Message[][] => {
+    const chunks: Message[][] = [];
+    let current: Message[] = [];
+    let size = 0;
+    for (const m of messages) {
+        const len = getMessageText(m).length + 16;
+        if (current.length > 0 && size + len > maxChars) {
+            chunks.push(current);
+            current = [];
+            size = 0;
+        }
+        current.push(m);
+        size += len;
+    }
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+};
+
+const foldIntoSummary = async (
+    previousSummary: string | undefined,
+    droppedMessages: Message[],
+    apiKeys: ApiKeys
+): Promise<string> => {
+    const model = selectModelForTask(apiKeys);
+    if (!model) throw new Error('No model available for summarization.');
+
+    const prompt = `You maintain the running memory of a long conversation between a user and an AI assistant. Older messages are being removed from the assistant's context window, so this summary is the only record of them.
+
+${previousSummary?.trim() ? `Current summary:\n---\n${previousSummary.trim()}\n---\n\n` : ''}Messages being removed:
+---
+${transcriptOf(droppedMessages)}
+---
+
+Write the updated summary. Keep every decision, requirement, fact, name, number, code identifier and open question the assistant may need later. Drop greetings and filler. Use concise bullet points grouped by topic, at most about 400 words. Output only the summary.`;
+
+    const config: ModelConfig = {
+        temperature: 0.2,
+        topP: 1,
+        topK: 32,
+        systemInstruction: 'You write dense, accurate conversation summaries. You never invent details.',
+    };
+
+    const summary = await generateContent(
+        [{ id: 'roll-summary', role: Role.User, content: [prompt], activeVersionIndex: 0, timestamp: Date.now() } as Message],
+        model,
+        apiKeys,
+        config
+    );
+    if (!summary.trim()) throw new Error('Empty summary returned.');
+    return summary.trim();
 };

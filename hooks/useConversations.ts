@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
 import { generateContentStream } from '../services/llmService';
 import { type ActiveMcpToolPayload } from '../services/mcpService';
-import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions } from '../services/memoryService';
+import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions, rollConversationSummary } from '../services/memoryService';
+import { fitHistoryToContext } from '../services/contextWindow';
 import { buildPlannerSystemPrompt, buildExecutorSystemPrompt, buildReviewerSystemPrompt } from '../data/agentFramework';
 import { encode } from 'gpt-tokenizer';
 import { useSettingsContext, useToast } from '../contexts/AppContexts';
@@ -249,6 +250,45 @@ export const useConversations = ({
             console.error("Failed to save conversations", e);
         }
     }, [conversations]);
+
+    // Rolling summary: once a conversation outgrows the model's context window, fold the
+    // messages that no longer fit into longTermSummary (which buildPromptContext sends).
+    const summaryInFlightRef = useRef<Set<string>>(new Set());
+    const summaryAttemptedRef = useRef<Map<string, number>>(new Map());
+    const summaryNoticeShownRef = useRef<Set<string>>(new Set());
+    useEffect(() => {
+        // Only the open chat, and only while idle: avoids per-chunk work during streaming and a
+        // burst of API calls for every old long chat on startup.
+        if (generatingConversations.size > 0 || !activeConversationId) return;
+        const convo = conversations.find(c => c.id === activeConversationId);
+        if (convo && !summaryInFlightRef.current.has(convo.id)) {
+            const lastModelMsg = [...convo.messages].reverse().find(m => m.role === Role.Model && m.modelOutputs);
+            const modelIds = Object.keys(lastModelMsg?.modelOutputs || {}) as ModelId[];
+            if (modelIds.length === 0) return;
+
+            // Most conservative across the models used last turn.
+            const systemInstruction = convo.modelConfig?.systemInstruction || '';
+            const dropped = Math.max(...modelIds.map(id => fitHistoryToContext(convo.messages, id, systemInstruction).droppedCount));
+            const covered = Math.min(convo.summaryCoveredCount || 0, convo.messages.length);
+            if (dropped <= covered) return;
+            // Don't hammer the API if a previous attempt for this exact range failed.
+            if (summaryAttemptedRef.current.get(convo.id) === dropped) return;
+
+            summaryInFlightRef.current.add(convo.id);
+            summaryAttemptedRef.current.set(convo.id, dropped);
+            const convoId = convo.id;
+            void rollConversationSummary(convo.longTermSummary, convo.messages.slice(covered, dropped), apiKeys)
+                .then(summary => {
+                    setConversations(prev => prev.map(c => c.id === convoId ? { ...c, longTermSummary: summary, summaryCoveredCount: dropped } : c));
+                    if (!summaryNoticeShownRef.current.has(convoId)) {
+                        summaryNoticeShownRef.current.add(convoId);
+                        showToast({ message: 'This chat is longer than the model can read at once. Older messages are now summarized (see Memory).', type: 'info' });
+                    }
+                })
+                .catch(e => console.error('Rolling summary failed', e))
+                .finally(() => summaryInFlightRef.current.delete(convoId));
+        }
+    }, [conversations, activeConversationId, generatingConversations, apiKeys, showToast]);
 
     useEffect(() => {
         try {
@@ -1513,7 +1553,8 @@ export const useConversations = ({
         setIsGeneratingMemory(true);
         try {
             const { summary, entities } = await generateSummaryAndEntities(activeConversation.messages, apiKeys);
-            setConversations(prev => prev.map(c => c.id === activeConversationId ? { ...c, longTermSummary: summary, entities } : c));
+            const coveredCount = activeConversation.messages.length;
+            setConversations(prev => prev.map(c => c.id === activeConversationId ? { ...c, longTermSummary: summary, entities, summaryCoveredCount: coveredCount } : c));
             showToast({ message: 'Memory updated.', type: 'success' });
         } catch (e) {
             showToast({ message: 'Failed to generate memory.', type: 'error' });

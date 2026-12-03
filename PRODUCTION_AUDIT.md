@@ -28,7 +28,7 @@ Verdict: **not production ready.** It type-checks and builds cleanly, and the SS
 6. **All state is in `localStorage`** (~5 MB quota). Conversations with base64 images will hit `QuotaExceededError`. The save is wrapped in try/catch, so it **fails silently** and the user loses history on reload with no warning. At minimum, surface the error; properly, move to IndexedDB or a server DB.
 7. **In-memory server state**: OAuth grants, pending flows, caches and the rate limiter all live in process memory. A restart logs every user out of their MCP servers, and you can't run more than one instance. Fine for one box; needs Redis or a DB to scale.
 8. **DNS-rebinding gap in SSRF guard** (`server/mcp.ts`, `server/skills.ts`): the host is resolved and checked, then `fetch` resolves it *again*. A hostile DNS server can answer public first and `169.254.169.254` second. Fix by pinning the vetted IP (custom `undici` Agent with a `lookup` that only returns the checked address). The IPv6 check also misses some forms (NAT64 `64:ff9b::/96`, hex-form IPv4-mapped addresses).
-9. **No tests at all.** No unit, integration, or e2e tests, and no CI. The SSRF validator, `sanitizeErrorMessage`, and the stream tool loop are exactly the kind of code that regresses silently.
+9. **Almost no tests.** Only `tests/contextWindow.test.ts` (`npm test`); no integration/e2e tests and no CI. The SSRF validator, `sanitizeErrorMessage`, and the stream tool loop are exactly the kind of code that regresses silently.
 
 ## Open: medium
 
@@ -68,7 +68,7 @@ Tested in headless Chromium against the production build with the Gemini stream 
 | **Pinned memories / long-term summary** | **Fixed** | Collected and shown in the UI but never sent to the model. Now included in the system prompt |
 | **Workflows (Automations)** | **Broken: UI only** | You can build workflows, but nothing ever runs them. `workflows` is passed into `useConversations` and never read |
 | **Python code execution / Python tools** | **Broken** | Depends on public Piston (whitelist-only since Feb 2025) |
-| Context window management | Missing | Full history is sent every turn, with no trimming or summarising, so long chats will eventually exceed model limits |
+| **Context window management** | **Fixed** | History is trimmed to a per-model budget (60% of the window, max 120k tokens, newest first, always user-first) at every provider entry point. Messages that fall out are folded into a rolling summary sent with the system prompt. Unit tests in `tests/contextWindow.test.ts` (`npm test`) |
 | MCP built-in server | Works | `builtin://nexus-mcp` connects and lists tools |
 | OpenRouter catalog, skills.sh search | Not verified | Hosts are blocked in this sandbox |
 
