@@ -48,6 +48,30 @@ Verdict: **not production ready.** It type-checks and builds cleanly, and the SS
 - `prompt.md`, `backend-plan.md`, `metadata.json` look like scaffolding leftovers.
 - No Dockerfile / deploy manifest for the Node app itself.
 
+## Feature completeness (pass 2)
+
+Tested in headless Chromium against the production build with the Gemini stream mocked, because this sandbox has no API keys and can't reach OpenRouter, skills.sh or Piston.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Chat: streaming, markdown, tables, code blocks | Works | Multi-turn history is sent correctly |
+| Analyst charts (`json:chart`) | Works | Renders with Recharts |
+| Persistence across reload | Works | localStorage, with the quota caveat (#6) |
+| Upstream errors shown to user | Works | e.g. a 503 surfaces as a toast |
+| All 10 views render | Works | No console errors or error-boundary crashes |
+| Agents launch into chat | Works | System prompt, model and temperature applied |
+| Tune / Canvas / Graph / memory summary | Wired | Call real models; not exercised live (no key) |
+| **Mode toggles** (Web & Docs, Reasoning, Analyst, Orchestrator, MCP) | **Fixed** | First click was silently dropped (component declared inside render, remounted mid-click). Same bug in message action buttons, which also lost their `aria-label` |
+| **Documents / RAG** | **Fixed (basic)** | Uploaded text was **never sent to the model**; the toggle only turned on Google web search. Ready docs are now included in the system prompt (60k-char budget) when Web & Docs is on. This is context stuffing, not vector retrieval |
+| **PDF / DOCX upload** | **Fixed (honest)** | Was shown as "Indexed" with no text extracted. Now marked Error with a toast; picker limited to text formats. Real PDF/DOCX extraction is still missing |
+| **Re-index** | **Fixed (honest)** | Was a fake `setTimeout` "re-indexed" toast. Now explains docs are indexed on upload |
+| **Pinned memories / long-term summary** | **Fixed** | Collected and shown in the UI but never sent to the model. Now included in the system prompt |
+| **Workflows (Automations)** | **Broken: UI only** | You can build workflows, but nothing ever runs them. `workflows` is passed into `useConversations` and never read |
+| **Python code execution / Python tools** | **Broken** | Depends on public Piston (whitelist-only since Feb 2025) |
+| Context window management | Missing | Full history is sent every turn, with no trimming or summarising, so long chats will eventually exceed model limits |
+| MCP built-in server | Works | `builtin://nexus-mcp` connects and lists tools |
+| OpenRouter catalog, skills.sh search | Not verified | Hosts are blocked in this sandbox |
+
 ## Suggested order
 
 1. Real auth + gate `/api` (#1, #2). Nothing else matters until this is done.

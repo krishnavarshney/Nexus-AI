@@ -33,6 +33,8 @@ export const getDefaultModelConfig = (userName: string = 'User'): ModelConfig =>
 - For web development examples, include a filename (e.g., \`\`\`html:index.html\`).`,
 });
 
+const RAG_CONTEXT_CHAR_BUDGET = 60_000;
+
 export const buildPromptContext = (
     conversation: Conversation,
     messagesForApi: Message[],
@@ -96,12 +98,37 @@ When the user gives you data and a task, you must follow this structure:
         ? `\n\nCurrent Canvas Content:\n---\n${conversation.canvasState.blocks.map(b => b.content).join('\n')}\n---`
         : '';
 
+    // Memory: previously collected and shown in the UI but never sent to the model.
+    let memoryContent = '';
+    if (conversation.longTermSummary?.trim()) {
+        memoryContent += `\n\n**Conversation Summary (long-term memory):**\n${conversation.longTermSummary.trim()}`;
+    }
+    if (pinnedMemories.length > 0) {
+        memoryContent += `\n\n**Pinned Memories (facts the user wants you to remember):**\n${pinnedMemories.map(m => `- ${m}`).join('\n')}`;
+    }
+
+    // Documents: whole-document context stuffing, not vector retrieval. Capped so a large
+    // upload can't blow the context window or the request size.
+    const retrievedDocuments: { name: string; content: string }[] = [];
+    if (useRAG) {
+        let budget = RAG_CONTEXT_CHAR_BUDGET;
+        for (const doc of conversation.ragDocuments || []) {
+            if (doc.status !== 'ready' || !doc.content?.trim() || budget <= 0) continue;
+            const content = doc.content.slice(0, budget);
+            budget -= content.length;
+            retrievedDocuments.push({ name: doc.name, content });
+        }
+    }
+    const documentContent = retrievedDocuments.length > 0
+        ? `\n\n**Reference Documents:** Answer using these documents when relevant and cite the document name. If they don't contain the answer, say so.\n${retrievedDocuments.map(d => `\n<document name="${d.name.replace(/"/g, "'")}">\n${d.content}\n</document>`).join('\n')}`
+        : '';
+
     const context: PromptContext = {
-        systemInstruction: baseSystemInstruction + canvasContent,
+        systemInstruction: baseSystemInstruction + memoryContent + documentContent + canvasContent,
         longTermSummary: conversation.longTermSummary,
         pinnedMemories,
         shortTermHistory: messagesForApi.slice(0, -1), // Exclude last message which is the prompt
-        retrievedDocuments: [], // Filled later if RAG is used
+        retrievedDocuments,
         usedTools: (activeTools || []).map((t) => ({
             name: t.serverName ? `${t.serverName} / ${t.command}` : t.command,
             description: t.description,
@@ -1543,6 +1570,8 @@ export const useConversations = ({
                 /\.(txt|md|markdown|json|csv|xml|yaml|yml|js|ts|tsx|jsx|py|html|css|sql|log)$/i.test(file.name);
 
             const finalizeDoc = (extracted?: string) => {
+                // Only mark "ready" when there is text the model can actually use.
+                const usable = Boolean(extracted && extracted.trim());
                 setConversations(prev =>
                     prev.map(c =>
                         c.id === targetConvoId
@@ -1550,7 +1579,7 @@ export const useConversations = ({
                                   ...c,
                                   ragDocuments: (c.ragDocuments || []).map(d =>
                                       d.id === docId
-                                          ? { ...d, status: 'ready' as const, content: extracted }
+                                          ? { ...d, status: usable ? 'ready' as const : 'error' as const, content: usable ? extracted : undefined }
                                           : d
                                   ),
                               }
@@ -1561,10 +1590,18 @@ export const useConversations = ({
 
             if (isTextLike && typeof file.text === 'function') {
                 file.text()
-                    .then(text => finalizeDoc(text.slice(0, 60000)))
-                    .catch(() => finalizeDoc(undefined));
+                    .then(text => {
+                        if (!text.trim()) showToast({ message: `"${file.name}" is empty.`, type: 'error' });
+                        finalizeDoc(text.slice(0, 60000));
+                    })
+                    .catch(() => {
+                        showToast({ message: `Could not read "${file.name}".`, type: 'error' });
+                        finalizeDoc(undefined);
+                    });
             } else {
-                setTimeout(() => finalizeDoc(undefined), 250);
+                // No PDF/DOCX/binary text extraction exists yet; say so instead of faking success.
+                showToast({ message: `"${file.name}": only plain-text files (txt, md, csv, json, code) are supported right now.`, type: 'error' });
+                finalizeDoc(undefined);
             }
         });
     };
@@ -1575,9 +1612,9 @@ export const useConversations = ({
     };
 
     const handleReindexDocument = (id: string) => {
-        showToast({ message: 'Re-indexing document...', type: 'info' });
-        // Mock re-index
-        setTimeout(() => showToast({ message: 'Document re-indexed.', type: 'success' }), 1000);
+        // Text is extracted once at upload and the original file isn't kept, so there is nothing to re-index.
+        void id;
+        showToast({ message: 'Documents are indexed when uploaded. To refresh one, delete it and upload the new version.', type: 'info' });
     };
 
     const handleSetReasoningMode = (mode: ReasoningMode) => {

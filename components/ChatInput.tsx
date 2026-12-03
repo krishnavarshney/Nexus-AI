@@ -136,6 +136,31 @@ const formatFileSize = (bytes: number): string => {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 };
 
+// Defined at module scope: declaring it inside ChatInput gave it a new identity on every
+// render, so React remounted the button mid-click and the first click was dropped.
+const ModeToggle: React.FC<{
+  isActive: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  tooltip: string;
+  disabled?: boolean;
+}> = ({ isActive, onClick, children, tooltip, disabled }) => (
+  <Tooltip content={tooltip} side="top" sideOffset={8}>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center justify-center gap-1.5 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors disabled:opacity-50 active:scale-[0.98] whitespace-nowrap shrink-0 ${
+        isActive
+          ? 'bg-primary text-primary-foreground border-primary'
+          : 'bg-background hover:bg-muted text-muted-foreground hover:text-foreground border-border/80'
+      }`}
+    >
+      {children}
+    </button>
+  </Tooltip>
+);
+
 export const ChatInput: React.FC<ChatInputProps> = ({
   onSendMessage,
   isGenerating,
@@ -466,28 +491,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     );
   }, [prompt]);
 
-  const ModeToggle: React.FC<{
-    isActive: boolean;
-    onClick: () => void;
-    children: React.ReactNode;
-    tooltip: string;
-    disabled?: boolean;
-  }> = ({ isActive, onClick, children, tooltip, disabled }) => (
-    <Tooltip content={tooltip} side="top" sideOffset={8}>
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        className={`inline-flex items-center justify-center gap-1.5 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors disabled:opacity-50 active:scale-[0.98] whitespace-nowrap shrink-0 ${
-          isActive
-            ? 'bg-primary text-primary-foreground border-primary'
-            : 'bg-background hover:bg-muted text-muted-foreground hover:text-foreground border-border/80'
-        }`}
-      >
-        {children}
-      </button>
-    </Tooltip>
-  );
 
   const modeControls = (
     <>

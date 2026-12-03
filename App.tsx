@@ -756,6 +756,9 @@ const App: React.FC = () => {
     const renderView = () => {
         const currentConversation = convos.activeConversation;
         
+        const VIEW_LABELS: Partial<Record<ViewMode, string>> = {
+            canvas: 'Canvas', graph: 'Graph', memory: 'Memory', rag: 'Documents', 'prompt-engineering': 'Tune',
+        };
         const renderPlaceholder = (view: ViewMode) => (
             <div className="h-full w-full flex items-center justify-center p-8 bg-muted/20">
                 <Empty className="max-w-md flex-initial">
@@ -765,7 +768,7 @@ const App: React.FC = () => {
                         </EmptyMedia>
                         <EmptyTitle>This View Requires a Conversation</EmptyTitle>
                         <EmptyDescription>
-                            The &ldquo;{view}&rdquo; view is context-specific. Select an existing chat from the sidebar or start a new one to continue.
+                            The {VIEW_LABELS[view] ?? view} view works per conversation. Select an existing chat from the sidebar or start a new one to continue.
                         </EmptyDescription>
                     </EmptyHeader>
                     <EmptyContent>

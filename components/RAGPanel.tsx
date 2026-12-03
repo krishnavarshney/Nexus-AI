@@ -250,7 +250,7 @@ export const RAGPanel: React.FC<RAGPanelProps> = ({ documents, onUpload, onDelet
             ref={fileInputRef}
             onChange={handleFileSelect}
             className="hidden"
-            accept=".pdf,.docx,.txt,.md,.json,.csv,.ts,.tsx,.js,.py,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".txt,.md,.markdown,.json,.csv,.xml,.yaml,.yml,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql,.log,text/*"
           />
           <div className="flex flex-col items-center justify-center">
             <div className="w-11 h-11 rounded-xl bg-background border border-border flex items-center justify-center shadow-xs">
@@ -260,7 +260,7 @@ export const RAGPanel: React.FC<RAGPanelProps> = ({ documents, onUpload, onDelet
               Drop files here or <span className="underline underline-offset-4">browse local files</span>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              TXT, MD, JSON, CSV, PDF, DOCX &amp; source code files (up to 25 MB)
+              Plain-text files: TXT, MD, JSON, CSV TXT, MD, JSON, CSV, PDF, DOCX &amp; source code files (up to 25 MB)amp; source code (first 60k characters are used)
             </p>
           </div>
         </div>

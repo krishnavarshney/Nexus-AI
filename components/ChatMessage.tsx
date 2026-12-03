@@ -2061,6 +2061,16 @@ const ResponseNavigation: React.FC<{
     </div>
 );
 
+// Module scope so its identity is stable across the per-chunk re-renders of a streaming message.
+const ActionButton = React.forwardRef<HTMLButtonElement, { onClick?: () => void; 'aria-label': string; children: React.ReactNode; disabled?: boolean; className?: string }>(
+  ({ onClick, children, disabled, className = '', 'aria-label': ariaLabel }, ref) => (
+    <button ref={ref} type="button" aria-label={ariaLabel} onClick={onClick} className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-muted-foreground hover:bg-muted rounded-md disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 active:scale-90 ${className}`} disabled={disabled}>
+      {children}
+    </button>
+  )
+);
+ActionButton.displayName = 'ActionButton';
+
 const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, isGenerating, isLastMessage, onRegenerate, onEditMessage, onDeleteMessage, onPinMessage, onAddToCanvas, onAiMemorize, onResponseChange, onOpenSearchResults, onOpenContextViewer, onOpenHtmlPreview, activeModels, allModels: providedModels, reasoningMode, onSendMessage, onStopGeneration, useRAG, onUserVersionChange }) => {
   const { showToast } = useToast();
   const { animationStyle, showThinkingAnimation, openRouterModels } = useSettingsContext();
@@ -2256,11 +2266,6 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, isGeneratin
     setIsEditing(false);
   };
 
-  const ActionButton: React.FC<{ onClick?: () => void, 'aria-label': string, children: React.ReactNode, disabled?: boolean, className?: string }> = React.forwardRef(({ onClick, children, disabled, className = '' }, ref) => (
-    <button ref={ref as any} onClick={onClick} className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-muted-foreground hover:bg-muted rounded-md disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 active:scale-90 ${className}`} disabled={disabled}>
-      {children}
-    </button>
-  ));
   
   // Only show skeleton if completely empty and not thinking
   const showSkeleton = showThinkingAnimation && isEffectivelyGenerating && rawContent.length === 0 && !agenticTrace && !thinkingContent;
