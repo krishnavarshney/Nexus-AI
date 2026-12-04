@@ -140,6 +140,11 @@ const DocumentItem: React.FC<{
             {formatRelativeTime(doc.uploadDate)}
           </span>
         </div>
+        {doc.status === 'error' && doc.error && (
+          <p className="text-[11px] leading-snug text-red-600 dark:text-red-400" data-testid="doc-error">
+            {doc.error}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -250,7 +255,7 @@ export const RAGPanel: React.FC<RAGPanelProps> = ({ documents, onUpload, onDelet
             ref={fileInputRef}
             onChange={handleFileSelect}
             className="hidden"
-            accept=".txt,.md,.markdown,.json,.csv,.xml,.yaml,.yml,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql,.log,text/*"
+            accept=".pdf,.docx,.txt,.md,.markdown,.json,.csv,.xml,.yaml,.yml,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql,.log,text/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           />
           <div className="flex flex-col items-center justify-center">
             <div className="w-11 h-11 rounded-xl bg-background border border-border flex items-center justify-center shadow-xs">
@@ -260,7 +265,7 @@ export const RAGPanel: React.FC<RAGPanelProps> = ({ documents, onUpload, onDelet
               Drop files here or <span className="underline underline-offset-4">browse local files</span>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Plain-text files: TXT, MD, JSON, CSV TXT, MD, JSON, CSV, PDF, DOCX &amp; source code files (up to 25 MB)amp; source code (first 60k characters are used)
+              PDF, DOCX, TXT, MD, JSON, CSV &amp; source code, up to 25 MB. The first 60k characters of each file are used.
             </p>
           </div>
         </div>

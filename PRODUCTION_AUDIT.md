@@ -24,7 +24,7 @@ Verdict: **not production ready.** It type-checks and builds cleanly, and the SS
 
 ## Open: high
 
-5. **Code execution is dead.** `codeExecutionService` calls the public Piston API at `emkc.org`, which went whitelist-only in Feb 2025. "Run Python" will fail for everyone. Self-host Piston or swap in another sandbox (e2b, Judge0).
+5. ~~**Code execution is dead.**~~ Fixed: runs in the browser via Pyodide (see feature table).
 6. **All state is in `localStorage`** (~5 MB quota). Conversations with base64 images will hit `QuotaExceededError`. The save is wrapped in try/catch, so it **fails silently** and the user loses history on reload with no warning. At minimum, surface the error; properly, move to IndexedDB or a server DB.
 7. **In-memory server state**: OAuth grants, pending flows, caches and the rate limiter all live in process memory. A restart logs every user out of their MCP servers, and you can't run more than one instance. Fine for one box; needs Redis or a DB to scale.
 8. **DNS-rebinding gap in SSRF guard** (`server/mcp.ts`, `server/skills.ts`): the host is resolved and checked, then `fetch` resolves it *again*. A hostile DNS server can answer public first and `169.254.169.254` second. Fix by pinning the vetted IP (custom `undici` Agent with a `lookup` that only returns the checked address). The IPv6 check also misses some forms (NAT64 `64:ff9b::/96`, hex-form IPv4-mapped addresses).
@@ -63,11 +63,11 @@ Tested in headless Chromium against the production build with the Gemini stream 
 | Tune / Canvas / Graph / memory summary | Wired | Call real models; not exercised live (no key) |
 | **Mode toggles** (Web & Docs, Reasoning, Analyst, Orchestrator, MCP) | **Fixed** | First click was silently dropped (component declared inside render, remounted mid-click). Same bug in message action buttons, which also lost their `aria-label` |
 | **Documents / RAG** | **Fixed (basic)** | Uploaded text was **never sent to the model**; the toggle only turned on Google web search. Ready docs are now included in the system prompt (60k-char budget) when Web & Docs is on. This is context stuffing, not vector retrieval |
-| **PDF / DOCX upload** | **Fixed (honest)** | Was shown as "Indexed" with no text extracted. Now marked Error with a toast; picker limited to text formats. Real PDF/DOCX extraction is still missing |
+| **PDF / DOCX upload** | **Fixed** | Text extracted in the browser (pdf.js, mammoth), lazy-loaded so it doesn't grow the main bundle. Scanned/image-only PDFs, password-protected PDFs and corrupt files are rejected with a specific reason shown on the card. No OCR |
 | **Re-index** | **Fixed (honest)** | Was a fake `setTimeout` "re-indexed" toast. Now explains docs are indexed on upload |
 | **Pinned memories / long-term summary** | **Fixed** | Collected and shown in the UI but never sent to the model. Now included in the system prompt |
-| **Workflows (Automations)** | **Broken: UI only** | You can build workflows, but nothing ever runs them. `workflows` is passed into `useConversations` and never read |
-| **Python code execution / Python tools** | **Broken** | Depends on public Piston (whitelist-only since Feb 2025) |
+| **Workflows (Automations)** | **Fixed** | Enabled "On Document Upload" workflows now run when a document finishes extracting: Summarize, Extract Entities, Append to Canvas, chained in order; a failing step stops the run. Cards have an on/off switch and show the last run's result. Unit tests in `tests/workflowRunner.test.ts` |
+| **Python code execution / Python tools** | **Fixed** | Replaced dead Piston with Pyodide (Python 3.14 in WebAssembly) in a Web Worker. Core runtime self-hosted at `/pyodide/`; numpy/pandas etc. load from the Pyodide CDN on first import. 30s time limit kills runaway code; each run gets a fresh namespace; tool-test arguments are passed as data, not spliced into source. Gap: Python tools are still not offered to the model as callable tools, only testable from the Tools panel |
 | **Context window management** | **Fixed** | History is trimmed to a per-model budget (60% of the window, max 120k tokens, newest first, always user-first) at every provider entry point. Messages that fall out are folded into a rolling summary sent with the system prompt. Unit tests in `tests/contextWindow.test.ts` (`npm test`) |
 | MCP built-in server | Works | `builtin://nexus-mcp` connects and lists tools |
 | OpenRouter catalog, skills.sh search | Not verified | Hosts are blocked in this sandbox |

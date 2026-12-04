@@ -166,7 +166,7 @@ export const extractEntitiesFromText = async (
 
 Text:
 ---
-${text.substring(0, 4000)}
+${text.substring(0, 20000)}
 ---
 
 Your response MUST be a single, valid JSON array of strings. Do not include any preamble, explanation, or markdown formatting. For example: ["React", "TypeScript", "Tailwind CSS"]`;

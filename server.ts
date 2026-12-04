@@ -1553,7 +1553,11 @@ async function createApp() {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.use((req, res, next) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+      // SPA fallback for client routes only. Missing static files (anything with an extension,
+      // or under /assets and /pyodide) must 404: serving index.html there makes the browser try
+      // to execute HTML as JS/WASM and fail with a confusing error.
+      const isStaticPath = /\.[a-z0-9]+$/i.test(req.path) || req.path.startsWith('/assets/') || req.path.startsWith('/pyodide/');
+      if (req.method === 'GET' && !req.path.startsWith('/api/') && !isStaticPath) {
         res.sendFile(path.join(distPath, 'index.html'));
         return;
       }

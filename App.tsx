@@ -282,6 +282,7 @@ const App: React.FC = () => {
         activeOrchestrator: agentStore.activeOrchestrator,
         orchestratorSkills: agentStore.skills,
         modelNameMap,
+        onWorkflowRun: (workflowId, run) => automations.updateWorkflow(workflowId, { lastRun: run }),
     });
 
     const [isHistoryPanelCollapsed, setIsHistoryPanelCollapsed] = useState(false);

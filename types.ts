@@ -116,6 +116,8 @@ export interface RAGDocument {
   status: RAGStatus;
   uploadDate?: number;
   content?: string;
+  /** Why extraction failed, shown on the document card when status is 'error'. */
+  error?: string;
 }
 
 export interface ModelConfig {
@@ -356,12 +358,31 @@ export interface AutomationEdge {
   target: string; // target node id
 }
 
+export interface AutomationStepResult {
+  nodeId: string;
+  type: AutomationNodeType;
+  ok: boolean;
+  /** Short preview of the step's output, or the error message. */
+  detail: string;
+}
+
+export interface AutomationRun {
+  startedAt: number;
+  finishedAt: number;
+  status: 'success' | 'error';
+  /** What triggered the run, e.g. the uploaded document's name. */
+  input: string;
+  steps: AutomationStepResult[];
+}
+
 export interface AutomationWorkflow {
   id: string;
   name: string;
   nodes: AutomationNode[];
   edges: AutomationEdge[];
-  // Could add viewport info, etc. later
+  /** Defaults to true when absent (workflows saved before this field existed). */
+  enabled?: boolean;
+  lastRun?: AutomationRun;
 }
 
 export interface Tone {

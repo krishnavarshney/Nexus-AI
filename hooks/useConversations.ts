@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
+import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, AutomationRun, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
 import { generateContentStream } from '../services/llmService';
 import { type ActiveMcpToolPayload } from '../services/mcpService';
 import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions, rollConversationSummary } from '../services/memoryService';
 import { fitHistoryToContext } from '../services/contextWindow';
+import { runWorkflow, workflowsForTrigger } from '../services/workflowRunner';
+import { extractDocumentText, DocumentExtractionError } from '../services/documentExtraction';
 import { buildPlannerSystemPrompt, buildExecutorSystemPrompt, buildReviewerSystemPrompt } from '../data/agentFramework';
 import { encode } from 'gpt-tokenizer';
 import { useSettingsContext, useToast } from '../contexts/AppContexts';
@@ -177,8 +179,11 @@ export const useConversations = ({
     activeOrchestrator = null,
     orchestratorSkills = [],
     modelNameMap = {},
+    onWorkflowRun,
 }: {
     workflows: AutomationWorkflow[];
+    /** Called when a workflow finishes so its run result can be stored on the workflow. */
+    onWorkflowRun?: (workflowId: string, run: AutomationRun) => void;
     mcpTools?: ActiveMcpToolPayload[];
     activeOrchestrator?: OrchestrationHarness | null;
     orchestratorSkills?: AgentSkill[];
@@ -1590,6 +1595,26 @@ export const useConversations = ({
         );
     };
 
+    // Automations: run every enabled "On Document Upload" workflow against the extracted text.
+    const runUploadWorkflows = (convoId: string, docName: string, text: string) => {
+        for (const wf of workflowsForTrigger(workflows, 'trigger_document_upload')) {
+            showToast({ message: `Running workflow "${wf.name}" on ${docName}...`, type: 'info' });
+            void runWorkflow(wf, { label: docName, text }, {
+                summarize: (t) => summarizeForMemory(t, apiKeys, 'Summarize the following document. Start with a one-sentence overview, then 3 to 6 bullet points covering the key points, decisions and numbers.'),
+                extractEntities: (t) => extractEntitiesFromText(t, apiKeys),
+                appendToCanvas: (blocks) => setConversations(prev => prev.map(c => c.id === convoId
+                    ? { ...c, canvasState: { blocks: [...(c.canvasState?.blocks || []), ...blocks.map(b => ({ ...b, id: simpleUuid() }))] } }
+                    : c)),
+            }).then(run => {
+                onWorkflowRun?.(wf.id, run);
+                const failed = run.steps.find(st => !st.ok);
+                showToast(failed
+                    ? { message: `Workflow "${wf.name}" failed: ${failed.detail}`, type: 'error' }
+                    : { message: `Workflow "${wf.name}" finished (${run.steps.length} step${run.steps.length === 1 ? '' : 's'}).`, type: 'success' });
+            });
+        }
+    };
+
     // RAG
     const handleUploadDocuments = (files: File[]) => {
         if (!activeConversationId) return;
@@ -1606,13 +1631,10 @@ export const useConversations = ({
 
         files.forEach((file, idx) => {
             const docId = newDocs[idx].id;
-            const isTextLike =
-                file.type.startsWith('text/') ||
-                /\.(txt|md|markdown|json|csv|xml|yaml|yml|js|ts|tsx|jsx|py|html|css|sql|log)$/i.test(file.name);
-
-            const finalizeDoc = (extracted?: string) => {
+            const finalizeDoc = (extracted?: string, error?: string) => {
                 // Only mark "ready" when there is text the model can actually use.
                 const usable = Boolean(extracted && extracted.trim());
+                if (usable) runUploadWorkflows(targetConvoId, file.name, extracted!);
                 setConversations(prev =>
                     prev.map(c =>
                         c.id === targetConvoId
@@ -1620,7 +1642,7 @@ export const useConversations = ({
                                   ...c,
                                   ragDocuments: (c.ragDocuments || []).map(d =>
                                       d.id === docId
-                                          ? { ...d, status: usable ? 'ready' as const : 'error' as const, content: usable ? extracted : undefined }
+                                          ? { ...d, status: usable ? 'ready' as const : 'error' as const, content: usable ? extracted : undefined, error: usable ? undefined : error }
                                           : d
                                   ),
                               }
@@ -1629,21 +1651,14 @@ export const useConversations = ({
                 );
             };
 
-            if (isTextLike && typeof file.text === 'function') {
-                file.text()
-                    .then(text => {
-                        if (!text.trim()) showToast({ message: `"${file.name}" is empty.`, type: 'error' });
-                        finalizeDoc(text.slice(0, 60000));
-                    })
-                    .catch(() => {
-                        showToast({ message: `Could not read "${file.name}".`, type: 'error' });
-                        finalizeDoc(undefined);
-                    });
-            } else {
-                // No PDF/DOCX/binary text extraction exists yet; say so instead of faking success.
-                showToast({ message: `"${file.name}": only plain-text files (txt, md, csv, json, code) are supported right now.`, type: 'error' });
-                finalizeDoc(undefined);
-            }
+            extractDocumentText(file)
+                .then(text => finalizeDoc(text))
+                .catch(err => {
+                    const reason = err instanceof DocumentExtractionError ? err.message : 'Could not read the file.';
+                    if (!(err instanceof DocumentExtractionError)) console.error('Document extraction failed', err);
+                    showToast({ message: `"${file.name}": ${reason}`, type: 'error' });
+                    finalizeDoc(undefined, reason);
+                });
         });
     };
 

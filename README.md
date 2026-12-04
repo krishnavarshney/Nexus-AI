@@ -10,12 +10,12 @@
 *   **Multi-Model Support:** Seamlessly switch between Google Gemini (Flash/Pro), OpenAI (GPT-4o), Anthropic (Claude 3.5 Sonnet), and local models via Ollama.
 *   **Agentic Reasoning:** Toggle "Reasoning Mode" to let the AI plan, execute tools, and synthesize answers step-by-step.
 *   **Analyst Mode:** specialized data analysis agent that generates interactive charts and visualizations from your data.
-*   **Retrieval-Augmented Generation (RAG):** Upload documents (PDF, DOCX, TXT) to ground AI responses in your specific knowledge base.
+*   **Retrieval-Augmented Generation (RAG):** Upload documents (PDF, DOCX, TXT, Markdown, CSV, code) to ground AI responses in your specific knowledge base. Text is extracted in the browser.
 
 ### 🎨 Collaborative Workspace
 *   **Infinite Canvas:** A Notion-style block editor for drafting content, code, and ideas alongside your chat. AI can write directly to the canvas.
 *   **Knowledge Graph:** Visualize the connections between messages, entities, and memories in an interactive 3D-force graph.
-*   **Code Execution:** Run Python code snippets directly within the chat interface (powered by Piston).
+*   **Code Execution:** Run Python code snippets directly within the chat interface, in your browser via Pyodide (WebAssembly).
 
 ### ⚡️ Power User Tools
 *   **Automations:** Build no-code workflows (e.g., "On Document Upload -> Summarize -> Add to Canvas") to streamline repetitive tasks.
