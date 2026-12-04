@@ -59,7 +59,6 @@ export default defineConfig(() => {
         'recharts',
         'd3-hierarchy',
         'd3-shape',
-        'dompurify',
         'gpt-tokenizer',
         'border-beam',
         'thinking-orbs',

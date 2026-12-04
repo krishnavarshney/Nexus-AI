@@ -10,6 +10,8 @@ import { type Message, Role, type AnimationStyle, type ResponseVersion, ModelId,
 import { BotIcon, UserIcon, CopyIcon, RefreshCwIcon, PencilIcon, ThumbsUpIcon, ThumbsDownIcon, InfoIcon, TrashIcon, LinkIcon, CheckIcon, BrainCircuitIcon, ChevronRightIcon, PinIcon, AddToCanvasIcon, ChevronLeftIcon, GoogleIcon, OpenAIIcon, LaptopIcon, AnthropicIcon, TuneIcon, SpinnerIcon, CheckCircle2, Circle, GitBranch, EyeIcon, ServerIcon as ToolIcon, SparklesIcon as SynthesisIcon, ChevronDown, LightbulbIcon, BookText, DownloadIcon, TerminalIcon, PlayIcon, XIcon, SparklesIcon, BracesIcon, ArrowUpRight, SearchIcon, TrendingUpIcon, TrendingDownIcon, ActivityIcon, TargetIcon, AlertTriangleIcon, MoreHorizontal } from './Icons';
 import { Tooltip } from './Sidebar';
 import { executePythonCode, type ExecutionResult } from '../services/codeExecutionService';
+import { detectArtifactKind, getArtifactTitle, type ArtifactKind } from '../services/artifacts';
+import { AppWindow, Image as ImageGlyph } from 'lucide-react';
 import { createModelIcon, getAllModels } from '../services/modelRegistry';
 import { diffWords, type DiffResult } from '../lib/variants';
 import { useToast, useSettingsContext } from '../contexts/AppContexts';
@@ -777,6 +779,47 @@ const VisualDiff: React.FC<{ oldText: string, newText: string }> = ({ oldText, n
     );
 };
 
+// Compact card shown in place of a long HTML/SVG code block; the content opens in the artifact panel.
+const ArtifactCard: React.FC<{
+    kind: ArtifactKind;
+    code: string;
+    isStreaming: boolean;
+    onOpen: () => void;
+    onShowCode: () => void;
+}> = ({ kind, code, isStreaming, onOpen, onShowCode }) => {
+    const title = useMemo(() => getArtifactTitle(code, kind), [code, kind]);
+    const lines = code.split('\n').length;
+    return (
+        <div className="not-prose my-4 flex items-center gap-3 rounded-xl border border-border bg-card p-3 pr-2 shadow-sm" data-testid="artifact-card">
+            <div className="flex size-11 flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted">
+                {isStreaming
+                    ? <SpinnerIcon className="w-4 h-4 animate-spin text-muted-foreground" />
+                    : kind === 'svg' ? <ImageGlyph className="w-5 h-5 text-muted-foreground" /> : <AppWindow className="w-5 h-5 text-muted-foreground" />}
+            </div>
+            <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-foreground">{isStreaming ? `Writing ${title}...` : title}</p>
+                <p className="text-xs text-muted-foreground">
+                    {kind === 'svg' ? 'SVG image' : 'Interactive page'} · {lines} line{lines === 1 ? '' : 's'}
+                    {!isStreaming && (
+                        <>
+                            {' · '}
+                            <button type="button" onClick={onShowCode} className="underline underline-offset-2 hover:text-foreground">View code</button>
+                        </>
+                    )}
+                </p>
+            </div>
+            <button
+                type="button"
+                onClick={onOpen}
+                disabled={isStreaming}
+                className="min-h-[36px] rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+                Open
+            </button>
+        </div>
+    );
+};
+
 const StreamingCodeBlock: React.FC<{
     language: string;
     filename: string | null;
@@ -791,7 +834,7 @@ const StreamingCodeBlock: React.FC<{
     const [isRunning, setIsRunning] = useState(false);
     const [execResult, setExecResult] = useState<ExecutionResult | null>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
-    const isHtml = language.toLowerCase() === 'html';
+    const isHtml = language.toLowerCase() === 'html' || language.toLowerCase() === 'svg';
     const isPython = language.toLowerCase() === 'python';
 
     useEffect(() => {
@@ -822,6 +865,20 @@ const StreamingCodeBlock: React.FC<{
 
     const lineCount = useMemo(() => (code ? code.split('\n').length : 0), [code]);
     const displayLabel = filename || (language && language !== 'text' ? language : 'plain text');
+    const artifactKind = useMemo(() => detectArtifactKind(language, code), [language, code]);
+    const [showArtifactCode, setShowArtifactCode] = useState(false);
+
+    if (artifactKind && !showArtifactCode) {
+        return (
+            <ArtifactCard
+                kind={artifactKind}
+                code={code}
+                isStreaming={isStreaming}
+                onOpen={() => onOpenHtmlPreview(code)}
+                onShowCode={() => setShowArtifactCode(true)}
+            />
+        );
+    }
 
     return (
         <div className="code-block-wrapper not-prose my-4 rounded-xl overflow-hidden border border-zinc-800/80 dark:border-zinc-800 bg-[#0D0E12] shadow-sm">

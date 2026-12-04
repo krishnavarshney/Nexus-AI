@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo, ReactNode, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, ReactNode, Suspense } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import {
   type Message,
+  Role,
   type ViewMode,
   type ModelId,
   type ReasoningMode,
@@ -49,7 +50,8 @@ import { useAgents } from './hooks/useAgents';
 import { composeAgentSystemPrompt } from './data/agentFramework';
 import { ResizablePanel } from './components/ResizablePanel';
 import { TokenizerPanel } from './components/TokenizerPanel';
-import { HtmlPreviewPanel } from './components/HtmlPreviewPanel';
+import { ArtifactPanel } from './components/ArtifactPanel';
+import { type Artifact, extractArtifacts, detectArtifactKind, getArtifactTitle } from './services/artifacts';
 import { useModelCatalog } from './hooks/useModelCatalog';
 import { AuthPage } from './components/auth/AuthPage';
 import { OnboardingModal } from './components/onboarding/OnboardingModal';
@@ -316,7 +318,40 @@ const App: React.FC = () => {
     const [searchResultsPanel, setSearchResultsPanel] = useState<{ isOpen: boolean; sources: ResponseVersion['sources'] }>({ isOpen: false, sources: [] });
     const [contextViewerData, setContextViewerData] = useState<{ context: PromptContext; sources?: ResponseVersion['sources'] } | null>(null);
     const [tokenizerPanel, setTokenizerPanel] = useState<{ isOpen: boolean; text: string; }>({ isOpen: false, text: '' });
-    const [htmlPreview, setHtmlPreview] = useState<{ isOpen: boolean; content: string }>({ isOpen: false, content: '' });
+    // Artifacts: HTML/SVG the model wrote, shown in a panel beside the chat.
+    const [openArtifact, setOpenArtifact] = useState<Artifact | null>(null);
+    const activeMessages = convos.activeConversation?.messages;
+    const conversationArtifacts = useMemo(
+        () => (openArtifact && activeMessages ? extractArtifacts(activeMessages) : []),
+        // Only scan while the panel is open.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [Boolean(openArtifact), activeMessages]
+    );
+    const panelArtifacts = useMemo(() => {
+        if (!openArtifact) return [];
+        return conversationArtifacts.some(a => a.id === openArtifact.id || a.code === openArtifact.code)
+            ? conversationArtifacts
+            : [...conversationArtifacts, openArtifact];
+    }, [conversationArtifacts, openArtifact]);
+    const activeArtifactId = openArtifact
+        ? (panelArtifacts.find(a => a.id === openArtifact.id) || panelArtifacts.find(a => a.code === openArtifact.code))?.id ?? openArtifact.id
+        : '';
+
+    // Close the panel when switching chats: the artifact belongs to the previous one.
+    useEffect(() => { setOpenArtifact(null); }, [convos.activeConversationId]);
+
+    // Auto-open the newest artifact when a reply that contains one finishes streaming.
+    const wasGeneratingRef = useRef(false);
+    useEffect(() => {
+        const id = convos.activeConversationId;
+        const generating = id ? convos.generatingConversations.has(id) : false;
+        if (wasGeneratingRef.current && !generating && activeMessages) {
+            const lastModel = [...activeMessages].reverse().find(m => m.role === Role.Model);
+            const fresh = lastModel ? extractArtifacts([lastModel]) : [];
+            if (fresh.length > 0) setOpenArtifact(fresh[fresh.length - 1]);
+        }
+        wasGeneratingRef.current = generating;
+    }, [convos.generatingConversations, convos.activeConversationId, activeMessages]);
     const [isMobile, setIsMobile] = useState(false);
     const [settingToHighlight, setSettingToHighlight] = useState<string | null>(null);
     const [deleteRequest, setDeleteRequest] = useState<{ id: string, title: string } | null>(null);
@@ -553,8 +588,17 @@ const App: React.FC = () => {
     }, [showToast]);
 
     const handleOpenTokenizer = (text: string) => setTokenizerPanel({ isOpen: true, text });
-    const handleOpenHtmlPreview = (content: string) => setHtmlPreview({ isOpen: true, content });
-    const handleCloseHtmlPreview = () => setHtmlPreview({ isOpen: false, content: '' });
+    const handleOpenHtmlPreview = (content: string) => {
+        const match = activeMessages ? extractArtifacts(activeMessages).find(a => a.code === content) : undefined;
+        if (match) {
+            setOpenArtifact(match);
+            return;
+        }
+        // Small snippet that isn't a full artifact: preview it ad hoc.
+        const kind = detectArtifactKind('svg', content) ? 'svg' : 'html';
+        setOpenArtifact({ id: `snippet:${content.length}:${content.slice(0, 40)}`, messageId: '', kind, title: getArtifactTitle(content, kind), code: content });
+    };
+    const handleCloseArtifact = useCallback(() => setOpenArtifact(null), []);
     const openContextViewer = (context: PromptContext, sources?: ResponseVersion['sources']) => setContextViewerData({ context, sources });
 
     const THEMES: { name: string; id: Theme }[] = [
@@ -784,6 +828,28 @@ const App: React.FC = () => {
 
         switch (viewMode) {
             case 'chat':
+                if (openArtifact && panelArtifacts.length > 0) {
+                    return (
+                        <ResizablePanel
+                            initialLeftWidthPercent={42}
+                            leftLabel="Chat"
+                            rightLabel="Artifact"
+                            left={
+                                <Suspense fallback={<ChatViewSkeleton hasConversation={!!currentConversation} />}>
+                                    <ChatView {...chatViewProps} />
+                                </Suspense>
+                            }
+                            right={
+                                <ArtifactPanel
+                                    artifacts={panelArtifacts}
+                                    activeId={activeArtifactId}
+                                    onSelect={(id) => setOpenArtifact(panelArtifacts.find(a => a.id === id) || null)}
+                                    onClose={handleCloseArtifact}
+                                />
+                            }
+                        />
+                    );
+                }
                 return (
                     <Suspense fallback={<ChatViewSkeleton hasConversation={!!currentConversation} />}>
                         <ChatView {...chatViewProps} />
@@ -1143,11 +1209,6 @@ const App: React.FC = () => {
                 isOpen={tokenizerPanel.isOpen}
                 onClose={() => setTokenizerPanel({ isOpen: false, text: '' })}
                 text={tokenizerPanel.text}
-            />
-            <HtmlPreviewPanel
-                isOpen={htmlPreview.isOpen}
-                onClose={handleCloseHtmlPreview}
-                htmlContent={htmlPreview.content}
             />
             <AlertDialog
                 open={Boolean(deleteRequest)}

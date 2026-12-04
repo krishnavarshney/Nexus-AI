@@ -38,6 +38,14 @@ export const getDefaultModelConfig = (userName: string = 'User'): ModelConfig =>
 
 const RAG_CONTEXT_CHAR_BUDGET = 60_000;
 
+// Tells the model how to produce artifacts (rendered live beside the chat by ArtifactPanel).
+const ARTIFACT_GUIDANCE = `
+
+**Artifacts:** When the user asks for a web page, UI, landing page, dashboard, game, interactive demo, visualization, diagram or illustration, reply with ONE complete, self-contained \`\`\`html code block (or \`\`\`svg for a static image). It is rendered live next to the chat.
+- Write a full document: <!DOCTYPE html>, a descriptive <title>, all CSS in <style> and all JS in <script>. No separate files, no build step. localStorage works but does not persist between reloads.
+- Make it look polished: modern typography, generous spacing, a coherent color palette, responsive layout. You may load libraries from CDNs (e.g. Tailwind via https://cdn.tailwindcss.com, Chart.js, D3, Three.js).
+- Keep the explanation outside the code block brief. For small code examples the user wants to read rather than run, use normal code blocks.`;
+
 export const buildPromptContext = (
     conversation: Conversation,
     messagesForApi: Message[],
@@ -127,7 +135,7 @@ When the user gives you data and a task, you must follow this structure:
         : '';
 
     const context: PromptContext = {
-        systemInstruction: baseSystemInstruction + memoryContent + documentContent + canvasContent,
+        systemInstruction: baseSystemInstruction + ARTIFACT_GUIDANCE + memoryContent + documentContent + canvasContent,
         longTermSummary: conversation.longTermSummary,
         pinnedMemories,
         shortTermHistory: messagesForApi.slice(0, -1), // Exclude last message which is the prompt
