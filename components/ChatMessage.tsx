@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { BarChart, Bar, LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { type Message, Role, type AnimationStyle, type ResponseVersion, ModelId, ModelOutput, PromptContext, AgenticTrace, AgentStep, CanvasBlockType, ToastMessage, ReasoningMode, ApiKeys, ModelDefinition } from '../types';
@@ -18,6 +18,13 @@ import { useToast, useSettingsContext } from '../contexts/AppContexts';
 import { TextShimmer } from './ui/TextShimmer';
 import { InlineAIStatus, WebSearch, WebSearchCitation, EmojiReaction, StreamingResponse, type WebSource } from './ui/rare';
 import { ThinkingOrb } from 'thinking-orbs';
+import { DocCitation, KnowledgeSourcesTrace, passagesFromPromptContext, type KnowledgePassage } from './KnowledgeCitations';
+import { normalizeCitationMarkers } from '../services/knowledgeBase';
+import { CodeBlock, CodeBlockActions, CodeBlockCopyButton, CodeBlockHeader, CodeBlockTitle } from './ui/code-block';
+import { ExecutionOutput } from './ExecutionOutput';
+import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from './ui/trace';
+import { Button } from './ui/button';
+import { useIsDarkMode } from '../hooks/useIsDarkMode';
 
 const FollowUpSuggestions: React.FC<{
     suggestions: string[];
@@ -829,7 +836,7 @@ const StreamingCodeBlock: React.FC<{
 }> = ({ language, filename, code, isStreaming, onOpenHtmlPreview }) => {
     const { showToast } = useToast();
     const { apiKeys } = useSettingsContext();
-    const [copied, setCopied] = useState(false);
+    const isDarkMode = useIsDarkMode();
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [isRunning, setIsRunning] = useState(false);
     const [execResult, setExecResult] = useState<ExecutionResult | null>(null);
@@ -843,13 +850,7 @@ const StreamingCodeBlock: React.FC<{
         }
     }, [code, isStreaming, isCollapsed]);
 
-    const handleCopy = () => {
-        navigator.clipboard.writeText(code);
-        setCopied(true);
-        showToast({ message: 'Copied to clipboard', type: 'success', icon: <CopyIcon className="w-5 h-5 text-green-500"/> });
-        setTimeout(() => setCopied(false), 2000);
-    };
-    
+
     const handleRunCode = async () => {
         setIsRunning(true);
         setExecResult(null);
@@ -881,129 +882,62 @@ const StreamingCodeBlock: React.FC<{
     }
 
     return (
-        <div className="code-block-wrapper not-prose my-4 rounded-xl overflow-hidden border border-zinc-800/80 dark:border-zinc-800 bg-[#0D0E12] shadow-sm">
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-[#14161C] border-b border-white/[0.07]">
-                <button
-                    type="button"
-                    onClick={() => setIsCollapsed(!isCollapsed)}
-                    className="flex items-center gap-2 min-w-0 text-left group/hdr"
-                    aria-expanded={!isCollapsed}
-                >
-                    <ChevronDown
-                        className={`w-3.5 h-3.5 text-zinc-400 group-hover/hdr:text-zinc-200 transition-transform duration-200 flex-shrink-0 ${
-                            isCollapsed ? '-rotate-90' : ''
-                        }`}
-                    />
-                    <span className="font-mono text-[11px] font-medium tracking-wide text-zinc-200 truncate">
-                        {displayLabel}
-                    </span>
-                    {lineCount > 1 && (
-                        <span className="hidden sm:inline font-mono text-[10px] text-zinc-500 tabular-nums flex-shrink-0">
-                            {lineCount} lines
-                        </span>
-                    )}
-                </button>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                    {isHtml && (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenHtmlPreview(code);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded-md text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors whitespace-nowrap"
-                        >
-                            Preview
-                        </button>
-                    )}
-                    {isPython && (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                handleRunCode();
-                            }}
-                            disabled={isRunning}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/25 transition-colors disabled:opacity-50 whitespace-nowrap"
-                        >
-                            {isRunning ? (
-                                <SpinnerIcon className="w-3 h-3 animate-spin" />
-                            ) : (
-                                <PlayIcon className="w-3 h-3" />
-                            )}
-                            <span>{isRunning ? 'Running' : 'Run'}</span>
-                        </button>
-                    )}
+        <div className="code-block-wrapper not-prose my-4 space-y-2">
+            <CodeBlock data-testid="chat-code-block">
+                <CodeBlockHeader className="pt-2.5 pb-1">
                     <button
                         type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            handleCopy();
-                        }}
-                        className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                            copied
-                                ? 'text-emerald-400 bg-emerald-500/10'
-                                : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
-                        }`}
+                        onClick={() => setIsCollapsed(!isCollapsed)}
+                        className="flex min-w-0 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        aria-expanded={!isCollapsed}
                     >
-                        {copied ? <CheckIcon className="w-3.5 h-3.5" /> : <CopyIcon className="w-3.5 h-3.5" />}
-                        <span>{copied ? 'Copied' : 'Copy'}</span>
+                        <ChevronDown className={`size-3.5 shrink-0 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`} />
+                        <CodeBlockTitle className="font-mono text-xs">{displayLabel}</CodeBlockTitle>
+                        {lineCount > 1 && (
+                            <span className="hidden shrink-0 font-mono text-[11px] tabular-nums sm:inline">{lineCount} lines</span>
+                        )}
                     </button>
-                </div>
-            </div>
-            <AnimatePresence initial={false}>
+                    <CodeBlockActions>
+                        {isHtml && (
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => onOpenHtmlPreview(code)}>
+                                <EyeIcon className="size-3.5" /> Preview
+                            </Button>
+                        )}
+                        {isPython && (
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={handleRunCode} disabled={isRunning || isStreaming}>
+                                {isRunning ? <SpinnerIcon className="size-3.5 animate-spin" /> : <PlayIcon className="size-3.5" />}
+                                {isRunning ? 'Running' : 'Run'}
+                            </Button>
+                        )}
+                        <CodeBlockCopyButton value={code} />
+                    </CodeBlockActions>
+                </CodeBlockHeader>
                 {!isCollapsed && (
-                    <motion.div
-                        key="content"
-                        initial="collapsed"
-                        animate="open"
-                        exit="collapsed"
-                        variants={{
-                            open: { opacity: 1, height: 'auto' },
-                            collapsed: { opacity: 0, height: 0 },
-                        }}
-                        transition={{ duration: 0.22, ease: [0.04, 0.62, 0.23, 0.98] }}
-                        className="overflow-hidden"
-                    >
-                        <div ref={scrollRef} className="overflow-x-auto overflow-y-auto max-h-[440px]">
-                            <SyntaxHighlighter
-                                language={language === 'text' ? 'plaintext' : language}
-                                style={oneDark}
-                                customStyle={{
-                                    margin: 0,
-                                    padding: '0.875rem 1rem',
+                    <div ref={scrollRef} data-slot="code-block-content" tabIndex={0} className="max-h-[440px] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+                        <SyntaxHighlighter
+                            language={language === 'text' ? 'plaintext' : language}
+                            style={isDarkMode ? oneDark : oneLight}
+                            customStyle={{
+                                margin: 0,
+                                padding: '0.5rem 1rem 1rem',
+                                background: 'transparent',
+                                fontSize: '0.8125rem',
+                                lineHeight: '1.65',
+                                overflow: 'visible',
+                            }}
+                            codeTagProps={{
+                                style: {
+                                    fontFamily: "var(--font-mono), 'JetBrains Mono', 'Fira Code', monospace",
                                     background: 'transparent',
-                                    fontSize: '0.8125rem',
-                                    lineHeight: '1.65',
-                                }}
-                                codeTagProps={{
-                                    style: {
-                                        fontFamily: "var(--font-mono), 'JetBrains Mono', 'Fira Code', monospace",
-                                        background: 'transparent',
-                                    },
-                                }}
-                            >
-                                {isStreaming ? `${code}█` : code}
-                            </SyntaxHighlighter>
-                        </div>
-                    </motion.div>
+                                },
+                            }}
+                        >
+                            {isStreaming ? `${code}█` : code}
+                        </SyntaxHighlighter>
+                    </div>
                 )}
-            </AnimatePresence>
-            {execResult && !isCollapsed && (
-                <div className="border-t border-white/[0.07] bg-[#090A0D] px-4 py-3">
-                    <h4
-                        className={`flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider ${
-                            execResult.stderr ? 'text-red-400' : 'text-emerald-400'
-                        }`}
-                    >
-                        <TerminalIcon className="w-3.5 h-3.5" />
-                        {execResult.stderr ? 'stderr' : 'stdout'}
-                    </h4>
-                    <pre className="mt-1.5 text-xs text-zinc-200 font-mono whitespace-pre-wrap max-h-44 overflow-y-auto !p-0 !m-0 !bg-transparent">
-                        <code>{execResult.stderr || execResult.stdout || '(No output)'}</code>
-                    </pre>
-                </div>
-            )}
+            </CodeBlock>
+            {execResult && !isCollapsed && <ExecutionOutput stdout={execResult.stdout} stderr={execResult.stderr} />}
         </div>
     );
 };
@@ -1139,18 +1073,31 @@ const ContentRenderer: React.FC<{
     content: string;
     isStreaming: boolean;
     sources?: ResponseVersion['sources'];
+    /** Knowledge-base passages; when present, [n] markers cite these instead of web sources. */
+    passages?: KnowledgePassage[];
     onOpenHtmlPreview: (content: string) => void;
-}> = ({ content, isStreaming, sources, onOpenHtmlPreview }) => {
+}> = ({ content, isStreaming, sources, passages, onOpenHtmlPreview: onOpenHtmlPreviewProp }) => {
     const { showToast } = useToast();
+    // The markdown `components` map must keep its identity: a new `pre` renderer remounts every
+    // code block, wiping run output and collapse state. Parents pass a fresh callback on each
+    // render, so call the latest one through a ref instead of listing it as a dependency.
+    const openPreviewRef = useRef(onOpenHtmlPreviewProp);
+    openPreviewRef.current = onOpenHtmlPreviewProp;
+    const onOpenHtmlPreview = useCallback((html: string) => openPreviewRef.current(html), []);
 
     const components = useMemo(() => ({
         a: ({ node, ...props }: any) => {
             const href = props.href || '';
             if (href.startsWith('#citation-')) {
-                const index = parseInt(href.substring(10), 10) - 1;
-                if (sources && !isNaN(index) && sources[index]) {
-                    return <InlineCitation source={sources[index]} index={index + 1} />;
+                const n = parseInt(href.substring(10), 10);
+                if (passages && passages.length > 0) {
+                    const passage = passages.find(p => p.citation === n);
+                    if (passage) return <DocCitation passage={passage} total={passages.length} />;
+                } else if (sources && !isNaN(n) && sources[n - 1]) {
+                    return <InlineCitation source={sources[n - 1]} index={n} />;
                 }
+                // A number with no matching source: show it as written rather than a dead link.
+                return <span className="text-muted-foreground">[{isNaN(n) ? '?' : n}]</span>;
             }
             return <a {...props} target="_blank" rel="noopener noreferrer" />;
         },
@@ -1187,7 +1134,7 @@ const ContentRenderer: React.FC<{
                 {children}
             </code>
         ),
-    }), [sources, showToast, isStreaming, onOpenHtmlPreview]);
+    }), [sources, passages, showToast, isStreaming, onOpenHtmlPreview]);
     
     const renderedParts = useMemo(() => {
         const parts = content.split(/(```[\s\S]*?```)/g);
@@ -1264,7 +1211,11 @@ const ContentRenderer: React.FC<{
         <div className="prose-custom text-[13.5px] leading-[1.6] sm:text-[15px] sm:leading-7">
             {renderedParts.map((part, index) => {
                 if (part.type === 'text') {
-                    const processedText = part.text.replace(/\[(\d+)\]/g, `[source](#citation-${'$1'})`);
+                    // Turn [n] into citation links, leaving inline code (e.g. arr[1]) untouched.
+                    const processedText = normalizeCitationMarkers(part.text)
+                        .split(/(`[^`\n]*`)/)
+                        .map(seg => (seg.startsWith('`') ? seg : seg.replace(/\[(\d+)\](?!\()/g, `[source](#citation-$1)`)))
+                        .join('');
                     
                     // Detect Analysis Section Header
                     const headerMatch = processedText.match(ANALYSIS_HEADER_REGEX);
@@ -1283,7 +1234,7 @@ const ContentRenderer: React.FC<{
                         return <AnalysisPanel key={index} content={processedText} components={components} />;
                     }
 
-                    const hasCitations = Boolean(sources && sources.length > 0 && /\[(\d+)\]/.test(part.text));
+                    const hasCitations = Boolean(((sources?.length ?? 0) > 0 || (passages?.length ?? 0) > 0) && /\[(\d+)\]/.test(part.text));
                     const hasMarkdownTable = part.text.split('\n').some(line => isTableRowLine(line));
                     const hasExtendedMarkdown = /(?:^|\n)(?:----|___|\*\*\*|####\s|-\s\[[ xX]\])|~~.+~~/.test(part.text);
 
@@ -1365,8 +1316,9 @@ const parseToolDisplayName = (toolName?: string): { server: string | null; comma
     return { server: null, command: raw };
 };
 
-const summarizeToolInput = (raw?: string): string | null => {
-    const trimmed = (raw || '').trim();
+const summarizeToolInput = (raw?: unknown): string | null => {
+    // Always a JSON string from our producers; guard so one malformed stored step can't crash the message.
+    const trimmed = (typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw)).trim();
     if (!trimmed || trimmed === '{}' || trimmed === 'null') return null;
     try {
         const parsed = JSON.parse(trimmed);
@@ -1717,95 +1669,54 @@ const AgenticTraceDisplay: React.FC<{ trace: AgenticTrace; onStepClick: (step: A
 
     if (pairedRows.length === 0) return null;
 
+    // shadcn Trace: one line per step; clicking a line opens its full input/output.
     return (
-        <div className="rounded-xl border border-border/80 bg-card/60 divide-y divide-border/60 overflow-hidden">
+        <Trace data-testid="agent-trace">
             {pairedRows.map((row) => {
                 if (row.kind === 'tool') {
                     const { server, command } = parseToolDisplayName(row.step.toolName);
                     const argPreview = summarizeToolInput(row.step.toolInput);
                     const payloadSize = formatPayloadSize(row.observationStep?.observation);
-                    const statusLabel =
-                        row.status === 'running'
-                            ? 'Running'
-                            : row.status === 'error'
-                                ? 'Error'
-                                : payloadSize || 'Done';
-
+                    const status = row.status === 'running' ? 'running' : row.status === 'error' ? 'error' : undefined;
                     return (
-                        <button
-                            key={row.id}
-                            type="button"
-                            onClick={() => onStepClick(row.mergedStep)}
-                            className="group w-full min-h-[44px] text-left px-3 py-2.5 flex items-center gap-2.5 hover:bg-accent/50 active:bg-accent/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                        >
-                            <span className="shrink-0 flex items-center justify-center w-5 h-5" aria-hidden="true">
-                                {row.status === 'running' ? (
-                                    <SpinnerIcon className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
-                                ) : row.status === 'error' ? (
-                                    <AlertTriangleIcon className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-                                ) : (
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                )}
-                            </span>
-                            <div className="flex-1 min-w-0">
-                                <div className="flex items-baseline gap-1.5 min-w-0">
-                                    <span className="font-mono text-[12.5px] sm:text-[13px] font-medium text-foreground truncate">
-                                        {command}
-                                    </span>
-                                    {server && (
-                                        <span className="text-[11.5px] text-muted-foreground shrink-0 truncate max-w-[110px]">
-                                            · {server}
-                                        </span>
+                        <button key={row.id} type="button" onClick={() => onStepClick(row.mergedStep)} title={argPreview || undefined}>
+                            <TraceLine status={status}>
+                                <TraceIcon>
+                                    {row.status === 'running' ? (
+                                        <SpinnerIcon className="size-3.5 animate-spin" />
+                                    ) : row.status === 'error' ? (
+                                        <AlertTriangleIcon className="size-3.5" />
+                                    ) : (
+                                        <ToolIcon className="size-3.5" />
                                     )}
-                                </div>
-                                {argPreview && (
-                                    <p className="font-mono text-[11.5px] text-muted-foreground/85 truncate mt-0.5">
-                                        {argPreview}
-                                    </p>
+                                </TraceIcon>
+                                <TraceTitle>
+                                    {row.status === 'running' ? 'Calling ' : row.status === 'error' ? 'Failed ' : 'Called '}
+                                    <span className="font-mono text-[0.92em]">{command}</span>
+                                    {server ? ` on ${server}` : ''}
+                                </TraceTitle>
+                                {row.status !== 'running' && (
+                                    <TraceDescription>{row.status === 'error' ? 'error' : payloadSize || 'done'}</TraceDescription>
                                 )}
-                            </div>
-                            <div className="shrink-0 flex items-center gap-1 text-[11.5px] tabular-nums">
-                                <span
-                                    className={
-                                        row.status === 'error'
-                                            ? 'text-red-600 dark:text-red-400 font-medium'
-                                            : row.status === 'running'
-                                                ? 'text-muted-foreground'
-                                                : 'text-muted-foreground/80'
-                                    }
-                                >
-                                    {statusLabel}
-                                </span>
-                                <ChevronRightIcon className="w-3.5 h-3.5 text-muted-foreground/50 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
-                            </div>
+                            </TraceLine>
                         </button>
                     );
                 }
 
                 const { title, icon } = getStepMeta(row.step);
                 return (
-                    <button
-                        key={row.id}
-                        type="button"
-                        onClick={() => onStepClick(row.mergedStep)}
-                        className="group w-full min-h-[42px] text-left px-3 py-2.5 flex items-start gap-2.5 hover:bg-accent/50 active:bg-accent/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                    >
-                        <span className="shrink-0 flex items-center justify-center w-5 h-5 mt-0.5" aria-hidden="true">
-                            {icon}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[13px] font-medium text-foreground truncate">{title}</p>
-                            {row.step.thought && (
-                                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5 leading-relaxed">
-                                    {row.step.thought}
-                                </p>
-                            )}
-                        </div>
-                        <ChevronRightIcon className="w-3.5 h-3.5 mt-1 shrink-0 text-muted-foreground/50 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
+                    <button key={row.id} type="button" onClick={() => onStepClick(row.mergedStep)}>
+                        <TraceLine>
+                            <TraceIcon>{icon}</TraceIcon>
+                            <TraceTitle>
+                                {title}
+                                {row.step.thought ? <span className="text-muted-foreground/70">{` · ${row.step.thought.replace(/\s+/g, ' ').slice(0, 120)}`}</span> : null}
+                            </TraceTitle>
+                        </TraceLine>
                     </button>
                 );
             })}
-        </div>
+        </Trace>
     );
 };
 
@@ -2277,6 +2188,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, isGeneratin
   
   const wasWebSearchUsed = isModel && !isEffectivelyGenerating && activeResponse?.generationMetadata?.useWebSearch && activeResponse.sources && activeResponse.sources.length > 0;
   const sources = activeResponse?.sources || [];
+  // Knowledge-base passages sent with this response; their [n] citations take precedence.
+  const knowledgePassages = useMemo(() => passagesFromPromptContext(activeResponse?.promptContext), [activeResponse?.promptContext]);
+  const isReadingFiles = /^Reading \d+ attached document/i.test(activeResponse?.liveStatus || '');
   
   const handleCopy = () => {
     const contentToCopy = isModel ? finalContent || '' : userContent;
@@ -2622,7 +2536,10 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, isGeneratin
                             ) : (
                                 <div className={`text-foreground`}>
                                     {/* RareUI WebSearch for live searching + grounded source cards */}
-                                    {(sources.length > 0 || (useRAG && isEffectivelyGenerating && !finalContent)) && (
+                                    {knowledgePassages.length > 0 && (
+                                        <KnowledgeSourcesTrace passages={knowledgePassages} answer={finalContent} isStreaming={isEffectivelyGenerating} />
+                                    )}
+                                    {knowledgePassages.length === 0 && !isReadingFiles && (sources.length > 0 || (useRAG && isEffectivelyGenerating && !finalContent)) && (
                                         <div className="mb-3.5">
                                             <WebSearch
                                                 status={isEffectivelyGenerating && !finalContent ? 'searching' : 'done'}
@@ -2643,7 +2560,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, isGeneratin
                                     
                                     {finalContent.trim() ? (
                                         <div key={activeResponseIndex}>
-                                            <ContentRenderer content={finalContent} isStreaming={isEffectivelyGenerating} sources={activeResponse?.sources} onOpenHtmlPreview={onOpenHtmlPreview}/>
+                                            <ContentRenderer content={finalContent} isStreaming={isEffectivelyGenerating} sources={activeResponse?.sources} passages={knowledgePassages} onOpenHtmlPreview={onOpenHtmlPreview}/>
                                         </div>
                                     ) : (
                                         isEffectivelyGenerating && (() => {

@@ -6,6 +6,7 @@ import { type ActiveMcpToolPayload } from '../services/mcpService';
 import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions, rollConversationSummary } from '../services/memoryService';
 import { fitHistoryToContext } from '../services/contextWindow';
 import { runWorkflow, workflowsForTrigger } from '../services/workflowRunner';
+import { retrievePassages, buildKnowledgeBasePrompt } from '../services/knowledgeBase';
 import { extractDocumentText, DocumentExtractionError } from '../services/documentExtraction';
 import { buildPlannerSystemPrompt, buildExecutorSystemPrompt, buildReviewerSystemPrompt } from '../data/agentFramework';
 import { encode } from 'gpt-tokenizer';
@@ -36,7 +37,6 @@ export const getDefaultModelConfig = (userName: string = 'User'): ModelConfig =>
 - For web development examples, include a filename (e.g., \`\`\`html:index.html\`).`,
 });
 
-const RAG_CONTEXT_CHAR_BUDGET = 60_000;
 
 // Tells the model how to produce artifacts (rendered live beside the chat by ArtifactPanel).
 const ARTIFACT_GUIDANCE = `
@@ -54,7 +54,7 @@ export const buildPromptContext = (
     userName: string,
     tone?: Tone,
     activeTools?: Array<{ command: string; description: string; serverName?: string }>
-): { finalConfig: ModelConfig, promptContext: PromptContext } => {
+): { finalConfig: ModelConfig, promptContext: PromptContext, useWebSearch: boolean } => {
     
     const pinnedMemories = (conversation.memories || []).filter(m => m.type === 'pinned').map(m => m.content);
 
@@ -118,21 +118,16 @@ When the user gives you data and a task, you must follow this structure:
         memoryContent += `\n\n**Pinned Memories (facts the user wants you to remember):**\n${pinnedMemories.map(m => `- ${m}`).join('\n')}`;
     }
 
-    // Documents: whole-document context stuffing, not vector retrieval. Capped so a large
-    // upload can't blow the context window or the request size.
-    const retrievedDocuments: { name: string; content: string }[] = [];
-    if (useRAG) {
-        let budget = RAG_CONTEXT_CHAR_BUDGET;
-        for (const doc of conversation.ragDocuments || []) {
-            if (doc.status !== 'ready' || !doc.content?.trim() || budget <= 0) continue;
-            const content = doc.content.slice(0, budget);
-            budget -= content.length;
-            retrievedDocuments.push({ name: doc.name, content });
-        }
-    }
-    const documentContent = retrievedDocuments.length > 0
-        ? `\n\n**Reference Documents:** Answer using these documents when relevant and cite the document name. If they don't contain the answer, say so.\n${retrievedDocuments.map(d => `\n<document name="${d.name.replace(/"/g, "'")}">\n${d.content}\n</document>`).join('\n')}`
-        : '';
+    // Knowledge base: numbered passages from the attached files, cited by the model as [n].
+    const latestQuestion = messagesForApi[messagesForApi.length - 1]?.content.join('\n') || '';
+    const previousQuestion = [...messagesForApi.slice(0, -1)].reverse().find(m => m.role === Role.User)?.content.join('\n') || '';
+    const retrieval = useRAG
+        ? retrievePassages(conversation.ragDocuments || [], latestQuestion, previousQuestion)
+        : { passages: [], mode: 'none' as const, totalChunks: 0, documentCount: 0 };
+    const retrievedDocuments = retrieval.passages.map(p => ({
+        name: p.docName, content: p.text, citation: p.citation, page: p.page, docId: p.docId,
+    }));
+    const documentContent = buildKnowledgeBasePrompt(retrieval);
 
     const context: PromptContext = {
         systemInstruction: baseSystemInstruction + ARTIFACT_GUIDANCE + memoryContent + documentContent + canvasContent,
@@ -140,6 +135,7 @@ When the user gives you data and a task, you must follow this structure:
         pinnedMemories,
         shortTermHistory: messagesForApi.slice(0, -1), // Exclude last message which is the prompt
         retrievedDocuments,
+        retrievalMode: retrieval.mode,
         usedTools: (activeTools || []).map((t) => ({
             name: t.serverName ? `${t.serverName} / ${t.command}` : t.command,
             description: t.description,
@@ -152,7 +148,11 @@ When the user gives you data and a task, you must follow this structure:
         systemInstruction: context.systemInstruction,
     } as ModelConfig;
 
-    return { finalConfig, promptContext: context };
+    // With files attached, answers come from them: Google web grounding would otherwise
+    // compete with (and often override) the documents. Web search applies when there are none.
+    const useWebSearch = useRAG && retrieval.documentCount === 0;
+
+    return { finalConfig, promptContext: context, useWebSearch };
 };
 
 const buildInitialChatTitle = (prompt: string): string => {
@@ -584,7 +584,7 @@ export const useConversations = ({
             const currentConvo = baseConversationForContext;
             const messagesForContext = [...currentConvo.messages, newUserMessage];
             
-            const { finalConfig, promptContext } = buildPromptContext(
+            const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
                 currentConvo!,
                 messagesForContext,
                 useRAG,
@@ -766,7 +766,7 @@ export const useConversations = ({
                             () => isConversationStopped(targetConversationId),
                             mcpTools.length > 0 ? 'agentic' : reasoningMode,
                             executorConfig,
-                            useRAG,
+                            useWebSearch,
                             appendSources,
                             mcpTools,
                             appendTraceStep,
@@ -865,7 +865,7 @@ export const useConversations = ({
                     () => isConversationStopped(targetConversationId),
                     reasoningMode,
                     finalConfig,
-                    useRAG,
+                    useWebSearch,
                     appendSources,
                     mcpTools,
                     appendTraceStep,
@@ -1013,7 +1013,7 @@ export const useConversations = ({
 
         // 2. Build Context
         const messagesForContext = conversation.messages.slice(0, messageIndex);
-        const { finalConfig, promptContext } = buildPromptContext(
+        const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
             conversation,
             messagesForContext,
             conversation.useRAG || false,
@@ -1063,7 +1063,7 @@ export const useConversations = ({
                 () => isConversationStopped(activeConversationId),
                 conversation.reasoningMode || 'direct',
                 finalConfig,
-                conversation.useRAG,
+                useWebSearch,
                 (rawSources) => {
                     const mappedSources = rawSources.map(s => {
                         if (s.web) {
@@ -1333,7 +1333,7 @@ export const useConversations = ({
             const syntheticUserMsg = { ...userMsg, content: [newContent] }; 
             const messagesForContext = [...preContext, syntheticUserMsg];
 
-            const { finalConfig, promptContext } = buildPromptContext(
+            const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
                 conversation,
                 messagesForContext,
                 conversation.useRAG || false,
@@ -1383,7 +1383,7 @@ export const useConversations = ({
                     () => isConversationStopped(activeConversationId),
                     conversation.reasoningMode || 'direct',
                     finalConfig,
-                    conversation.useRAG,
+                    useWebSearch,
                     (rawSources) => {
                          const mappedSources = rawSources.map(s => {
                             if (s.web) return { title: s.web.title || 'Web Source', url: s.web.uri || '' };

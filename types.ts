@@ -10,7 +10,10 @@ export interface PromptContext {
   longTermSummary?: string;
   pinnedMemories?: string[];
   shortTermHistory: Message[];
-  retrievedDocuments?: { name: string, content: string }[];
+  /** Knowledge-base passages sent with this request; `citation` is the [n] the model cites. */
+  retrievedDocuments?: { name: string; content: string; citation?: number; page?: number; docId?: string }[];
+  /** How the passages were chosen: whole files, best matches, or spread for an overview. */
+  retrievalMode?: 'full' | 'ranked' | 'overview' | 'none';
   usedTools?: { name: string; description: string }[];
   finalUserPrompt: string;
 }

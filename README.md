@@ -37,13 +37,14 @@ Most chat UIs stop at text. Nexus AI treats the conversation as a workspace: the
 - Preview and code views, desktop, tablet and phone widths, runtime error reporting, download, and open in a new tab.
 - Runs in a sandboxed iframe with an opaque origin, so generated code can't read your API keys or touch the app.
 
-### Documents and memory
-- Upload **PDF, DOCX, TXT, Markdown, CSV and code files**. Text is extracted in your browser (pdf.js and mammoth); scanned or locked PDFs are rejected with a clear reason.
-- Ready documents are added to the model's context when Web & Docs is on.
+### Knowledge base with citations
+- Upload **PDF, DOCX, TXT, Markdown, CSV and code files**. Text is extracted in your browser (pdf.js and mammoth), keeping PDF page numbers; scanned or locked PDFs are rejected with a clear reason.
+- With **Web & Docs** on, answers come from your files: the most relevant passages are retrieved for each question and the model cites them inline.
+- Every claim gets a **citation chip** (file, page) that shows the exact passage on hover, plus a sources trace listing which passages were used and cited.
 - **Pinned memories** and a long-term conversation summary are sent with every request, and you can view or edit both.
 
 ### Python in the browser
-- Python 3 runs locally through **Pyodide** (WebAssembly) in a Web Worker. No server, no sandbox escape to your backend.
+- Python 3 runs locally through **Pyodide** (WebAssembly) in a Web Worker. No server, no sandbox escape to your backend. Output appears right under the code block.
 - Packages such as numpy and pandas load on first import; runaway code is stopped after 30 seconds.
 
 ### Automations
@@ -120,7 +121,7 @@ Browser (React 19 SPA)                         Node server (Express 5, server.ts
 
 | Area | Stack |
 |---|---|
-| UI | React 19, TypeScript, Vite 6, Tailwind CSS 4, Radix UI, Framer Motion |
+| UI | React 19, TypeScript, Vite 6, Tailwind CSS 4, shadcn/ui (incl. Trace and Code Block), Radix UI, Framer Motion |
 | Server | Express 5 on Node 22 (native TypeScript) |
 | Models | `@google/genai`, provider REST APIs |
 | Rendering | react-markdown, react-syntax-highlighter, Recharts, D3 |
@@ -141,7 +142,7 @@ docs/         screenshots
 
 ```bash
 npm run lint    # type-check (tsc --noEmit)
-npm test        # unit tests: context window, workflows, artifacts
+npm test        # unit tests: context window, workflows, artifacts, knowledge base
 npm run build   # production bundle
 ```
 

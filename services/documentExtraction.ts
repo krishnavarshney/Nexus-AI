@@ -68,12 +68,13 @@ const extractPdfText = async (data: ArrayBuffer): Promise<string> => {
             page.cleanup();
             pageText = normalizeWhitespace(pageText);
             if (pageText) {
-                pages.push(pageText);
+                // Page markers let knowledge-base citations point at a page (see knowledgeBase.ts).
+                pages.push(`[Page ${i}]\n${pageText}`);
                 total += pageText.length;
             }
         }
         const text = pages.join('\n\n');
-        if (!text.trim()) {
+        if (!pages.length) {
             throw new DocumentExtractionError('No selectable text found. This looks like a scanned PDF; OCR is not supported yet.');
         }
         return text;
