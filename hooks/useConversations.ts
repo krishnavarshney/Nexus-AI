@@ -1,9 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
+import { type Conversation, type Message, Role, type MemoryItem, type MemoryType, type RAGDocument, RAGStatus, ResponseVersion, ModelId, ApiKeys, ReasoningMode, ModelConfig, PromptContext, ModelOutput, Folder, AgenticTrace, ToastMessage, CanvasBlock, CanvasBlockType, AutomationWorkflow, AutomationNode, AutomationRun, Tone, type OrchestrationHarness, type AgentSkill } from '../types';
 import { generateContentStream } from '../services/llmService';
 import { type ActiveMcpToolPayload } from '../services/mcpService';
-import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions } from '../services/memoryService';
+import { extractEntitiesFromText, generateConversationTitle as generateTitleFromApi, generateSummaryAndEntities, summarizeForMemory, generateFollowUpSuggestions, rollConversationSummary } from '../services/memoryService';
+import { fitHistoryToContext } from '../services/contextWindow';
+import { runWorkflow, workflowsForTrigger } from '../services/workflowRunner';
+import { retrievePassages, buildKnowledgeBasePrompt } from '../services/knowledgeBase';
+import { extractDocumentText, DocumentExtractionError } from '../services/documentExtraction';
 import { buildPlannerSystemPrompt, buildExecutorSystemPrompt, buildReviewerSystemPrompt } from '../data/agentFramework';
 import { encode } from 'gpt-tokenizer';
 import { useSettingsContext, useToast } from '../contexts/AppContexts';
@@ -33,6 +37,15 @@ export const getDefaultModelConfig = (userName: string = 'User'): ModelConfig =>
 - For web development examples, include a filename (e.g., \`\`\`html:index.html\`).`,
 });
 
+
+// Tells the model how to produce artifacts (rendered live beside the chat by ArtifactPanel).
+const ARTIFACT_GUIDANCE = `
+
+**Artifacts:** When the user asks for a web page, UI, landing page, dashboard, game, interactive demo, visualization, diagram or illustration, reply with ONE complete, self-contained \`\`\`html code block (or \`\`\`svg for a static image). It is rendered live next to the chat.
+- Write a full document: <!DOCTYPE html>, a descriptive <title>, all CSS in <style> and all JS in <script>. No separate files, no build step. localStorage works but does not persist between reloads.
+- Make it look polished: modern typography, generous spacing, a coherent color palette, responsive layout. You may load libraries from CDNs (e.g. Tailwind via https://cdn.tailwindcss.com, Chart.js, D3, Three.js).
+- Keep the explanation outside the code block brief. For small code examples the user wants to read rather than run, use normal code blocks.`;
+
 export const buildPromptContext = (
     conversation: Conversation,
     messagesForApi: Message[],
@@ -41,7 +54,7 @@ export const buildPromptContext = (
     userName: string,
     tone?: Tone,
     activeTools?: Array<{ command: string; description: string; serverName?: string }>
-): { finalConfig: ModelConfig, promptContext: PromptContext } => {
+): { finalConfig: ModelConfig, promptContext: PromptContext, useWebSearch: boolean } => {
     
     const pinnedMemories = (conversation.memories || []).filter(m => m.type === 'pinned').map(m => m.content);
 
@@ -96,12 +109,33 @@ When the user gives you data and a task, you must follow this structure:
         ? `\n\nCurrent Canvas Content:\n---\n${conversation.canvasState.blocks.map(b => b.content).join('\n')}\n---`
         : '';
 
+    // Memory: previously collected and shown in the UI but never sent to the model.
+    let memoryContent = '';
+    if (conversation.longTermSummary?.trim()) {
+        memoryContent += `\n\n**Conversation Summary (long-term memory):**\n${conversation.longTermSummary.trim()}`;
+    }
+    if (pinnedMemories.length > 0) {
+        memoryContent += `\n\n**Pinned Memories (facts the user wants you to remember):**\n${pinnedMemories.map(m => `- ${m}`).join('\n')}`;
+    }
+
+    // Knowledge base: numbered passages from the attached files, cited by the model as [n].
+    const latestQuestion = messagesForApi[messagesForApi.length - 1]?.content.join('\n') || '';
+    const previousQuestion = [...messagesForApi.slice(0, -1)].reverse().find(m => m.role === Role.User)?.content.join('\n') || '';
+    const retrieval = useRAG
+        ? retrievePassages(conversation.ragDocuments || [], latestQuestion, previousQuestion)
+        : { passages: [], mode: 'none' as const, totalChunks: 0, documentCount: 0 };
+    const retrievedDocuments = retrieval.passages.map(p => ({
+        name: p.docName, content: p.text, citation: p.citation, page: p.page, docId: p.docId,
+    }));
+    const documentContent = buildKnowledgeBasePrompt(retrieval);
+
     const context: PromptContext = {
-        systemInstruction: baseSystemInstruction + canvasContent,
+        systemInstruction: baseSystemInstruction + ARTIFACT_GUIDANCE + memoryContent + documentContent + canvasContent,
         longTermSummary: conversation.longTermSummary,
         pinnedMemories,
         shortTermHistory: messagesForApi.slice(0, -1), // Exclude last message which is the prompt
-        retrievedDocuments: [], // Filled later if RAG is used
+        retrievedDocuments,
+        retrievalMode: retrieval.mode,
         usedTools: (activeTools || []).map((t) => ({
             name: t.serverName ? `${t.serverName} / ${t.command}` : t.command,
             description: t.description,
@@ -114,7 +148,11 @@ When the user gives you data and a task, you must follow this structure:
         systemInstruction: context.systemInstruction,
     } as ModelConfig;
 
-    return { finalConfig, promptContext: context };
+    // With files attached, answers come from them: Google web grounding would otherwise
+    // compete with (and often override) the documents. Web search applies when there are none.
+    const useWebSearch = useRAG && retrieval.documentCount === 0;
+
+    return { finalConfig, promptContext: context, useWebSearch };
 };
 
 const buildInitialChatTitle = (prompt: string): string => {
@@ -149,8 +187,11 @@ export const useConversations = ({
     activeOrchestrator = null,
     orchestratorSkills = [],
     modelNameMap = {},
+    onWorkflowRun,
 }: {
     workflows: AutomationWorkflow[];
+    /** Called when a workflow finishes so its run result can be stored on the workflow. */
+    onWorkflowRun?: (workflowId: string, run: AutomationRun) => void;
     mcpTools?: ActiveMcpToolPayload[];
     activeOrchestrator?: OrchestrationHarness | null;
     orchestratorSkills?: AgentSkill[];
@@ -222,6 +263,45 @@ export const useConversations = ({
             console.error("Failed to save conversations", e);
         }
     }, [conversations]);
+
+    // Rolling summary: once a conversation outgrows the model's context window, fold the
+    // messages that no longer fit into longTermSummary (which buildPromptContext sends).
+    const summaryInFlightRef = useRef<Set<string>>(new Set());
+    const summaryAttemptedRef = useRef<Map<string, number>>(new Map());
+    const summaryNoticeShownRef = useRef<Set<string>>(new Set());
+    useEffect(() => {
+        // Only the open chat, and only while idle: avoids per-chunk work during streaming and a
+        // burst of API calls for every old long chat on startup.
+        if (generatingConversations.size > 0 || !activeConversationId) return;
+        const convo = conversations.find(c => c.id === activeConversationId);
+        if (convo && !summaryInFlightRef.current.has(convo.id)) {
+            const lastModelMsg = [...convo.messages].reverse().find(m => m.role === Role.Model && m.modelOutputs);
+            const modelIds = Object.keys(lastModelMsg?.modelOutputs || {}) as ModelId[];
+            if (modelIds.length === 0) return;
+
+            // Most conservative across the models used last turn.
+            const systemInstruction = convo.modelConfig?.systemInstruction || '';
+            const dropped = Math.max(...modelIds.map(id => fitHistoryToContext(convo.messages, id, systemInstruction).droppedCount));
+            const covered = Math.min(convo.summaryCoveredCount || 0, convo.messages.length);
+            if (dropped <= covered) return;
+            // Don't hammer the API if a previous attempt for this exact range failed.
+            if (summaryAttemptedRef.current.get(convo.id) === dropped) return;
+
+            summaryInFlightRef.current.add(convo.id);
+            summaryAttemptedRef.current.set(convo.id, dropped);
+            const convoId = convo.id;
+            void rollConversationSummary(convo.longTermSummary, convo.messages.slice(covered, dropped), apiKeys)
+                .then(summary => {
+                    setConversations(prev => prev.map(c => c.id === convoId ? { ...c, longTermSummary: summary, summaryCoveredCount: dropped } : c));
+                    if (!summaryNoticeShownRef.current.has(convoId)) {
+                        summaryNoticeShownRef.current.add(convoId);
+                        showToast({ message: 'This chat is longer than the model can read at once. Older messages are now summarized (see Memory).', type: 'info' });
+                    }
+                })
+                .catch(e => console.error('Rolling summary failed', e))
+                .finally(() => summaryInFlightRef.current.delete(convoId));
+        }
+    }, [conversations, activeConversationId, generatingConversations, apiKeys, showToast]);
 
     useEffect(() => {
         try {
@@ -504,7 +584,7 @@ export const useConversations = ({
             const currentConvo = baseConversationForContext;
             const messagesForContext = [...currentConvo.messages, newUserMessage];
             
-            const { finalConfig, promptContext } = buildPromptContext(
+            const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
                 currentConvo!,
                 messagesForContext,
                 useRAG,
@@ -686,7 +766,7 @@ export const useConversations = ({
                             () => isConversationStopped(targetConversationId),
                             mcpTools.length > 0 ? 'agentic' : reasoningMode,
                             executorConfig,
-                            useRAG,
+                            useWebSearch,
                             appendSources,
                             mcpTools,
                             appendTraceStep,
@@ -785,7 +865,7 @@ export const useConversations = ({
                     () => isConversationStopped(targetConversationId),
                     reasoningMode,
                     finalConfig,
-                    useRAG,
+                    useWebSearch,
                     appendSources,
                     mcpTools,
                     appendTraceStep,
@@ -933,7 +1013,7 @@ export const useConversations = ({
 
         // 2. Build Context
         const messagesForContext = conversation.messages.slice(0, messageIndex);
-        const { finalConfig, promptContext } = buildPromptContext(
+        const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
             conversation,
             messagesForContext,
             conversation.useRAG || false,
@@ -983,7 +1063,7 @@ export const useConversations = ({
                 () => isConversationStopped(activeConversationId),
                 conversation.reasoningMode || 'direct',
                 finalConfig,
-                conversation.useRAG,
+                useWebSearch,
                 (rawSources) => {
                     const mappedSources = rawSources.map(s => {
                         if (s.web) {
@@ -1253,7 +1333,7 @@ export const useConversations = ({
             const syntheticUserMsg = { ...userMsg, content: [newContent] }; 
             const messagesForContext = [...preContext, syntheticUserMsg];
 
-            const { finalConfig, promptContext } = buildPromptContext(
+            const { finalConfig, promptContext, useWebSearch } = buildPromptContext(
                 conversation,
                 messagesForContext,
                 conversation.useRAG || false,
@@ -1303,7 +1383,7 @@ export const useConversations = ({
                     () => isConversationStopped(activeConversationId),
                     conversation.reasoningMode || 'direct',
                     finalConfig,
-                    conversation.useRAG,
+                    useWebSearch,
                     (rawSources) => {
                          const mappedSources = rawSources.map(s => {
                             if (s.web) return { title: s.web.title || 'Web Source', url: s.web.uri || '' };
@@ -1486,7 +1566,8 @@ export const useConversations = ({
         setIsGeneratingMemory(true);
         try {
             const { summary, entities } = await generateSummaryAndEntities(activeConversation.messages, apiKeys);
-            setConversations(prev => prev.map(c => c.id === activeConversationId ? { ...c, longTermSummary: summary, entities } : c));
+            const coveredCount = activeConversation.messages.length;
+            setConversations(prev => prev.map(c => c.id === activeConversationId ? { ...c, longTermSummary: summary, entities, summaryCoveredCount: coveredCount } : c));
             showToast({ message: 'Memory updated.', type: 'success' });
         } catch (e) {
             showToast({ message: 'Failed to generate memory.', type: 'error' });
@@ -1522,6 +1603,26 @@ export const useConversations = ({
         );
     };
 
+    // Automations: run every enabled "On Document Upload" workflow against the extracted text.
+    const runUploadWorkflows = (convoId: string, docName: string, text: string) => {
+        for (const wf of workflowsForTrigger(workflows, 'trigger_document_upload')) {
+            showToast({ message: `Running workflow "${wf.name}" on ${docName}...`, type: 'info' });
+            void runWorkflow(wf, { label: docName, text }, {
+                summarize: (t) => summarizeForMemory(t, apiKeys, 'Summarize the following document. Start with a one-sentence overview, then 3 to 6 bullet points covering the key points, decisions and numbers.'),
+                extractEntities: (t) => extractEntitiesFromText(t, apiKeys),
+                appendToCanvas: (blocks) => setConversations(prev => prev.map(c => c.id === convoId
+                    ? { ...c, canvasState: { blocks: [...(c.canvasState?.blocks || []), ...blocks.map(b => ({ ...b, id: simpleUuid() }))] } }
+                    : c)),
+            }).then(run => {
+                onWorkflowRun?.(wf.id, run);
+                const failed = run.steps.find(st => !st.ok);
+                showToast(failed
+                    ? { message: `Workflow "${wf.name}" failed: ${failed.detail}`, type: 'error' }
+                    : { message: `Workflow "${wf.name}" finished (${run.steps.length} step${run.steps.length === 1 ? '' : 's'}).`, type: 'success' });
+            });
+        }
+    };
+
     // RAG
     const handleUploadDocuments = (files: File[]) => {
         if (!activeConversationId) return;
@@ -1538,11 +1639,10 @@ export const useConversations = ({
 
         files.forEach((file, idx) => {
             const docId = newDocs[idx].id;
-            const isTextLike =
-                file.type.startsWith('text/') ||
-                /\.(txt|md|markdown|json|csv|xml|yaml|yml|js|ts|tsx|jsx|py|html|css|sql|log)$/i.test(file.name);
-
-            const finalizeDoc = (extracted?: string) => {
+            const finalizeDoc = (extracted?: string, error?: string) => {
+                // Only mark "ready" when there is text the model can actually use.
+                const usable = Boolean(extracted && extracted.trim());
+                if (usable) runUploadWorkflows(targetConvoId, file.name, extracted!);
                 setConversations(prev =>
                     prev.map(c =>
                         c.id === targetConvoId
@@ -1550,7 +1650,7 @@ export const useConversations = ({
                                   ...c,
                                   ragDocuments: (c.ragDocuments || []).map(d =>
                                       d.id === docId
-                                          ? { ...d, status: 'ready' as const, content: extracted }
+                                          ? { ...d, status: usable ? 'ready' as const : 'error' as const, content: usable ? extracted : undefined, error: usable ? undefined : error }
                                           : d
                                   ),
                               }
@@ -1559,13 +1659,14 @@ export const useConversations = ({
                 );
             };
 
-            if (isTextLike && typeof file.text === 'function') {
-                file.text()
-                    .then(text => finalizeDoc(text.slice(0, 60000)))
-                    .catch(() => finalizeDoc(undefined));
-            } else {
-                setTimeout(() => finalizeDoc(undefined), 250);
-            }
+            extractDocumentText(file)
+                .then(text => finalizeDoc(text))
+                .catch(err => {
+                    const reason = err instanceof DocumentExtractionError ? err.message : 'Could not read the file.';
+                    if (!(err instanceof DocumentExtractionError)) console.error('Document extraction failed', err);
+                    showToast({ message: `"${file.name}": ${reason}`, type: 'error' });
+                    finalizeDoc(undefined, reason);
+                });
         });
     };
 
@@ -1575,9 +1676,9 @@ export const useConversations = ({
     };
 
     const handleReindexDocument = (id: string) => {
-        showToast({ message: 'Re-indexing document...', type: 'info' });
-        // Mock re-index
-        setTimeout(() => showToast({ message: 'Document re-indexed.', type: 'success' }), 1000);
+        // Text is extracted once at upload and the original file isn't kept, so there is nothing to re-index.
+        void id;
+        showToast({ message: 'Documents are indexed when uploaded. To refresh one, delete it and upload the new version.', type: 'info' });
     };
 
     const handleSetReasoningMode = (mode: ReasoningMode) => {

@@ -10,7 +10,10 @@ export interface PromptContext {
   longTermSummary?: string;
   pinnedMemories?: string[];
   shortTermHistory: Message[];
-  retrievedDocuments?: { name: string, content: string }[];
+  /** Knowledge-base passages sent with this request; `citation` is the [n] the model cites. */
+  retrievedDocuments?: { name: string; content: string; citation?: number; page?: number; docId?: string }[];
+  /** How the passages were chosen: whole files, best matches, or spread for an overview. */
+  retrievalMode?: 'full' | 'ranked' | 'overview' | 'none';
   usedTools?: { name: string; description: string }[];
   finalUserPrompt: string;
 }
@@ -116,6 +119,8 @@ export interface RAGDocument {
   status: RAGStatus;
   uploadDate?: number;
   content?: string;
+  /** Why extraction failed, shown on the document card when status is 'error'. */
+  error?: string;
 }
 
 export interface ModelConfig {
@@ -147,6 +152,8 @@ export interface Conversation {
   canvasState?: CanvasState;
   memories?: MemoryItem[];
   longTermSummary?: string;
+  /** Number of leading messages already folded into longTermSummary by the context-window roller. */
+  summaryCoveredCount?: number;
   entities?: string[];
   ragDocuments?: RAGDocument[];
   modelConfig?: ModelConfig;
@@ -354,12 +361,31 @@ export interface AutomationEdge {
   target: string; // target node id
 }
 
+export interface AutomationStepResult {
+  nodeId: string;
+  type: AutomationNodeType;
+  ok: boolean;
+  /** Short preview of the step's output, or the error message. */
+  detail: string;
+}
+
+export interface AutomationRun {
+  startedAt: number;
+  finishedAt: number;
+  status: 'success' | 'error';
+  /** What triggered the run, e.g. the uploaded document's name. */
+  input: string;
+  steps: AutomationStepResult[];
+}
+
 export interface AutomationWorkflow {
   id: string;
   name: string;
   nodes: AutomationNode[];
   edges: AutomationEdge[];
-  // Could add viewport info, etc. later
+  /** Defaults to true when absent (workflows saved before this field existed). */
+  enabled?: boolean;
+  lastRun?: AutomationRun;
 }
 
 export interface Tone {

@@ -1,6 +1,7 @@
 import { type ModelId, type ApiKeys, type ReasoningMode, type ModelConfig, type Message, Role, OpenRouterModelFromApi, type AgentStep } from "../types";
 import { type ActiveMcpToolPayload, callMCPTool } from "./mcpService";
 import { encode } from 'gpt-tokenizer';
+import { fitHistoryToContext, buildTruncationNotice } from './contextWindow';
 
 // Helper function to get the correct content for a model message from its various outputs
 const getModelMessageContent = (message: Message, modelId: ModelId): string => {
@@ -42,6 +43,19 @@ const buildGeminiHistory = (messages: Message[], modelId: ModelId, config: Model
     return history;
 };
 
+
+// Trim history to the model's context budget. Applied at every provider entry point so no
+// caller (chat, regenerate, edit, Tune, helpers) can send an unbounded conversation.
+const applyContextWindow = (messages: Message[], model: ModelId, config: ModelConfig): { messages: Message[]; config: ModelConfig } => {
+    const fitted = fitHistoryToContext(messages, model, config.systemInstruction || '');
+    if (fitted.droppedCount === 0) return { messages, config };
+    const hasSummary = (config.systemInstruction || '').includes('**Conversation Summary');
+    return {
+        messages: fitted.messages,
+        config: { ...config, systemInstruction: `${config.systemInstruction || ''}${buildTruncationNotice(fitted.droppedCount, hasSummary)}` },
+    };
+};
+
 export const generateContent = async (
   messages: Message[],
   model: ModelId,
@@ -49,6 +63,7 @@ export const generateContent = async (
   config: ModelConfig,
   jsonSchema?: any
 ): Promise<string> => {
+    ({ messages, config } = applyContextWindow(messages, model, config));
     // Gemini (server-side proxy)
     if (model.startsWith('gemini')) {
         const contents = buildGeminiHistory(messages, model, config);
@@ -132,7 +147,7 @@ export const generateContent = async (
         if (!apiKeys.anthropic) throw new Error("Anthropic API key is not set.");
         const response = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKeys.anthropic, 'anthropic-version': '2023-06-01' },
+            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKeys.anthropic, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
             body: JSON.stringify({
                 model: model.split('/')[1],
                 messages: apiMessages.filter(m => m.role !== 'system'),
@@ -595,6 +610,7 @@ export const generateContentStream = async (
   onStatusChange?: (status: string) => void,
 ): Promise<void> => {
     try {
+        ({ messages, config } = applyContextWindow(messages, model, config));
         // For non-Gemini models, still support explicit slash-command MCP tool invocation (e.g. /list_components)
         let effectiveMessages = messages;
         let handledExplicitSlashCommand = false;
@@ -795,7 +811,7 @@ export const generateContentStream = async (
 
                 const response = await fetch('https://api.anthropic.com/v1/messages', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKeys.anthropic, 'anthropic-version': '2023-06-01' },
+                    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKeys.anthropic, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
                     body: JSON.stringify(payload),
                     signal: controller.signal,
                 });

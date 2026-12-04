@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { type ApiKeys, type DiscoveredModelPayload, type ModelDefinition, type ModelDiscoveryResponse } from '../types';
 import { discoverLatestModels, isCacheFresh, readCachedDiscovery } from '../services/modelDiscoveryService';
 import { getAllModels } from '../services/modelRegistry';
+import { registerModelContextLengths } from '../services/contextWindow';
 
 export const useModelCatalog = (
   ollamaModels: string[],
@@ -60,10 +61,12 @@ export const useModelCatalog = (
     }
   }, [keySignature, refreshModels]);
 
-  const allModels: ModelDefinition[] = useMemo(
-    () => getAllModels(ollamaModels, openRouterModels, discoveredModels),
-    [ollamaModels, openRouterModels, discoveredModels]
-  );
+  const allModels: ModelDefinition[] = useMemo(() => {
+    const models = getAllModels(ollamaModels, openRouterModels, discoveredModels);
+    // Feed known context windows to the history trimmer (services/contextWindow).
+    registerModelContextLengths(models);
+    return models;
+  }, [ollamaModels, openRouterModels, discoveredModels]);
 
   return {
     allModels,

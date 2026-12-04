@@ -5,6 +5,7 @@ import { GitBranch } from 'lucide-react';
 import { executePythonToolTest, type ExecutionResult } from '../services/codeExecutionService';
 import { AgenticTraceVisualizer } from './AgenticTraceVisualizer';
 import { DeleteButton } from './ui/rare';
+import { ExecutionOutput } from './ExecutionOutput';
 
 interface ToolEditorModalProps {
   tool?: PythonTool | null;
@@ -139,21 +140,7 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({ tool, onSave, onClose
               className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs focus:border-foreground/40 focus:outline-none resize-y font-mono"
               rows={3}
             />
-            {testResult && (
-              <div className="space-y-1.5">
-                <h4
-                  className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${
-                    testResult.stderr ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  <TerminalIcon className="w-3.5 h-3.5" />
-                  {testResult.stderr ? 'Error (stderr)' : 'Output (stdout)'}
-                </h4>
-                <pre className="text-xs font-mono whitespace-pre-wrap max-h-40 overflow-y-auto p-3 bg-muted/60 border border-border rounded-lg text-foreground">
-                  <code>{testResult.stderr || testResult.stdout || '(No output)'}</code>
-                </pre>
-              </div>
-            )}
+            {testResult && <ExecutionOutput stdout={testResult.stdout} stderr={testResult.stderr} />}
           </div>
         </div>
 

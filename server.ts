@@ -607,15 +607,75 @@ async function discoverOpenRouterCatalog(): Promise<{ status: 'live' | 'fallback
   }
 }
 
+// Fixed-window, per-IP rate limiter. In-memory, so it is per-process: put a shared
+// store (Redis) or an edge limiter in front if you run more than one instance.
+function createRateLimiter(options: { windowMs: number; max: number }) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits) {
+      if (entry.resetAt <= now) hits.delete(key);
+    }
+  }, options.windowMs);
+  sweep.unref();
+
+  return (req: Request, res: Response, next: () => void) => {
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    let entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + options.windowMs };
+      hits.set(key, entry);
+    }
+    entry.count += 1;
+    res.setHeader('RateLimit-Limit', String(options.max));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, options.max - entry.count)));
+    if (entry.count > options.max) {
+      res.setHeader('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
+      res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+      return;
+    }
+    next();
+  };
+}
+
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
 async function createApp() {
   const app = express();
   app.disable('x-powered-by');
+
+  // Behind a reverse proxy / load balancer, set TRUST_PROXY (e.g. "1") so req.ip
+  // is the real client address and rate limiting is not applied to the proxy IP.
+  if (process.env.TRUST_PROXY) {
+    const raw = process.env.TRUST_PROXY;
+    app.set('trust proxy', /^\d+$/.test(raw) ? Number(raw) : raw === 'true' ? true : raw);
+  }
+
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
+
+  app.get('/healthz', (_req, res) => {
+    res.json({ ok: true, uptime: Math.round(process.uptime()) });
+  });
+
+  // Model calls spend the server's Gemini key, so they get a tighter budget than the rest of the API.
+  const windowMs = readPositiveIntEnv('RATE_LIMIT_WINDOW_MS', 60_000);
+  app.use('/api/gemini', createRateLimiter({ windowMs, max: readPositiveIntEnv('RATE_LIMIT_GEMINI_MAX', 20) }));
+  app.use('/api', createRateLimiter({ windowMs, max: readPositiveIntEnv('RATE_LIMIT_API_MAX', 120) }));
+
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/models/discover', async (req: Request, res: Response) => {
@@ -1493,7 +1553,11 @@ async function createApp() {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.use((req, res, next) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+      // SPA fallback for client routes only. Missing static files (anything with an extension,
+      // or under /assets and /pyodide) must 404: serving index.html there makes the browser try
+      // to execute HTML as JS/WASM and fail with a confusing error.
+      const isStaticPath = /\.[a-z0-9]+$/i.test(req.path) || req.path.startsWith('/assets/') || req.path.startsWith('/pyodide/');
+      if (req.method === 'GET' && !req.path.startsWith('/api/') && !isStaticPath) {
         res.sendFile(path.join(distPath, 'index.html'));
         return;
       }
@@ -1501,9 +1565,34 @@ async function createApp() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  // JSON error handler: malformed or oversized bodies get a clean 4xx instead of an HTML stack trace.
+  app.use((err: unknown, _req: Request, res: Response, next: (err?: unknown) => void) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const e = err as { status?: number; type?: string; message?: string };
+    const status = typeof e?.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
+    if (status >= 500) console.error('[server] Unhandled error:', e?.message || err);
+    res.status(status).json({
+      error: e?.type === 'entity.too.large'
+        ? 'Request body is too large.'
+        : status < 500 && e?.message ? e.message : 'Internal server error.',
+    });
   });
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on http://0.0.0.0:${PORT} (${process.env.NODE_ENV === 'production' ? 'production' : 'development'})`);
+  });
+
+  // Let in-flight requests and streams finish on deploys instead of being cut off mid-response.
+  const shutdown = (signal: string) => {
+    console.log(`[server] ${signal} received, shutting down...`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 createApp().catch((err) => {

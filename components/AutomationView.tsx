@@ -21,6 +21,8 @@ import {
 } from '../types';
 import { useAutomations } from '../hooks/useAutomations';
 import { Button } from './ui/button';
+import { Switch } from './ui/switch';
+import { isWorkflowEnabled } from '../services/workflowRunner';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty';
 import { modalOverlayVariants, modalContentVariants } from '../lib/variants';
 import { AnimatedCounter, DeleteButton } from './ui/rare';
@@ -347,11 +349,22 @@ const WorkflowEditorModal: React.FC<{
   );
 };
 
+const formatRunTime = (ts: number) => {
+  const mins = Math.round((Date.now() - ts) / 60_000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  return new Date(ts).toLocaleString();
+};
+
 const WorkflowItem: React.FC<{
   workflow: AutomationWorkflow;
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ workflow, onEdit, onDelete }) => {
+  onToggleEnabled: (enabled: boolean) => void;
+}> = ({ workflow, onEdit, onDelete, onToggleEnabled }) => {
+  const enabled = isWorkflowEnabled(workflow);
+  const run = workflow.lastRun;
+  const failedStep = run?.steps.find((st) => !st.ok);
   const triggerNode = workflow.nodes.find((n) => n.type.startsWith('trigger_'));
   const triggerOption = triggerNode ? triggerOptions.find((t) => t.type === triggerNode.type) : null;
   const actionNodes = getActionNodesFromWorkflow(workflow);
@@ -360,10 +373,17 @@ const WorkflowItem: React.FC<{
     <article className="bg-card border border-border rounded-2xl flex flex-col justify-between overflow-hidden hover:border-foreground/30 transition-colors">
       <div className="p-4 sm:p-5 space-y-4">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground leading-snug">{workflow.name}</h3>
-          <span className="text-[11px] font-mono text-muted-foreground tabular-nums flex-shrink-0">
-            {actionNodes.length} step{actionNodes.length === 1 ? '' : 's'}
-          </span>
+          <h3 className={`text-sm font-semibold leading-snug ${enabled ? 'text-foreground' : 'text-muted-foreground'}`}>{workflow.name}</h3>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
+              {actionNodes.length} step{actionNodes.length === 1 ? '' : 's'}
+            </span>
+            <Switch
+              checked={enabled}
+              onCheckedChange={onToggleEnabled}
+              aria-label={enabled ? `Disable ${workflow.name}` : `Enable ${workflow.name}`}
+            />
+          </div>
         </div>
 
         {/* Explicit Trigger -> Pipeline Steps Flow */}
@@ -396,6 +416,19 @@ const WorkflowItem: React.FC<{
             </div>
           ) : (
             <p className="text-xs text-muted-foreground italic">No action steps attached yet.</p>
+          )}
+        </div>
+
+        <div className="text-[11px] leading-relaxed" data-testid="workflow-last-run">
+          {!enabled ? (
+            <span className="text-muted-foreground">Paused. Uploads won't trigger this workflow.</span>
+          ) : run ? (
+            <span className={run.status === 'success' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+              {run.status === 'success' ? 'Last run succeeded' : `Last run failed: ${failedStep?.detail ?? 'unknown error'}`}
+              <span className="text-muted-foreground"> · {run.input} · {formatRunTime(run.finishedAt)}</span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Not run yet. Runs when a document is uploaded to a chat.</span>
           )}
         </div>
       </div>
@@ -484,7 +517,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
           </div>
           <div className="flex items-center gap-3 self-start sm:self-auto">
             <span className="text-xs font-mono text-muted-foreground tabular-nums">
-              <AnimatedCounter value={workflows.length} className="text-foreground font-semibold" /> active
+              <AnimatedCounter value={workflows.filter(isWorkflowEnabled).length} className="text-foreground font-semibold" /> active
             </span>
             <Button type="button" size="sm" onClick={() => setEditorWorkflow('new')} className="h-9">
               <PlusIcon className="w-4 h-4" />
@@ -501,6 +534,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 workflow={wf}
                 onEdit={() => setEditorWorkflow(wf)}
                 onDelete={() => deleteWorkflow(wf.id)}
+                onToggleEnabled={(enabled) => updateWorkflow(wf.id, { enabled })}
               />
             ))}
           </div>
