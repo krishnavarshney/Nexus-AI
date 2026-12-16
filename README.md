@@ -135,7 +135,7 @@ hooks/        state and orchestration (conversations, automations, tools, model 
 services/     model providers, context window, artifacts, documents, Python, workflows
 server/       MCP, OAuth and skills routes used by server.ts
 tests/        unit tests (node:test)
-docs/         screenshots
+docs/         landing page (GitHub Pages), demo videos, screenshots
 ```
 
 ## Development
