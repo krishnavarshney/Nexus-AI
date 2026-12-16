@@ -2,387 +2,366 @@
   'use strict';
 
   const root = document.documentElement;
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const theme = () => root.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-  /* ---------- Videos: theme-aware sources, lazy loading, play only when visible ---------- */
+  const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
+  const wideMQ = matchMedia('(min-width: 1021px) and (min-height: 600px)');
+  const reduced = () => reducedMQ.matches;
+  const sceneOn = () => wideMQ.matches && !reduced();
+  const theme = () => (root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+  /* ---------- Recordings: theme-aware, lazy, playing only when seen ---------- */
   const videos = $$('video.tv');
-  const srcFor = (v) => `${v.dataset.base}-${theme()}.mp4`;
-  const posterFor = (v) => `${v.dataset.base}-${theme()}.jpg`;
+  const stageVideos = $$('.stage__v');
+  const srcOf = (v) => `${v.dataset.base}-${theme()}.mp4`;
+  const posterOf = (v) => `${v.dataset.base}-${theme()}.jpg`;
 
-  function applyPoster(v) {
-    v.poster = posterFor(v);
-    const holder = v.parentElement;
-    if (holder) holder.style.backgroundImage = `url("${posterFor(v)}")`;
+  function dress(v) {
+    v.poster = posterOf(v);
+    const frame = v.closest('.window');
+    if (frame && !frame.classList.contains('stage')) frame.style.backgroundImage = `url("${posterOf(v)}")`;
   }
-
-  function loadVideo(v) {
-    const want = srcFor(v);
-    if (v.dataset.loaded === want) return;
-    const t = v.dataset.loaded ? v.currentTime : 0;
-    const wasPlaying = !v.paused;
-    v.dataset.loaded = want;
+  function load(v) {
+    const want = srcOf(v);
+    if (v.dataset.src === want) return;
+    const t = v.dataset.src ? v.currentTime : 0;
+    const playing = !v.paused;
+    v.dataset.src = want;
     v.src = want;
     if (t) v.addEventListener('loadedmetadata', () => { try { v.currentTime = t; } catch (e) {} }, { once: true });
-    if (wasPlaying) tryPlay(v);
+    if (playing) play(v);
   }
-
-  function tryPlay(v) {
-    if (reduceMotion) return;
+  function play(v) {
+    if (reduced()) return;
     v.muted = true;
     const p = v.play();
     if (p && p.catch) p.catch(() => {});
   }
+  videos.forEach((v) => { v.muted = true; v.defaultMuted = true; dress(v); });
 
-  videos.forEach((v) => { v.muted = true; v.defaultMuted = true; applyPoster(v); });
+  const seen = new Set();
+  const nearIO = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) load(e.target); }), { rootMargin: '700px 0px' });
+  const playIO = new IntersectionObserver((es) => es.forEach((e) => {
+    const v = e.target;
+    if (e.isIntersecting) { seen.add(v); load(v); play(v); } else { seen.delete(v); v.pause(); }
+  }), { threshold: 0.12 });
+  videos.filter((v) => !stageVideos.includes(v)).forEach((v) => { nearIO.observe(v); playIO.observe(v); });
 
-  const visible = new Set();
-  const nearIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => { if (e.isIntersecting) loadVideo(e.target); });
-  }, { rootMargin: '600px 0px' });
-
-  const playIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
-      const v = e.target;
-      if (e.isIntersecting) { visible.add(v); syncPlayback(v); }
-      else { visible.delete(v); v.pause(); }
-    });
-  }, { threshold: 0.12 });
-
-  // Stage videos are driven by the active chapter, so observe the stage itself.
-  const stageVideos = $$('.stage-video');
-  const otherVideos = videos.filter((v) => !v.classList.contains('stage-video'));
-  otherVideos.forEach((v) => { nearIO.observe(v); playIO.observe(v); });
-
-  function syncPlayback(v) {
-    if (!visible.has(v)) return;
-    loadVideo(v);
-    tryPlay(v);
-  }
-
-  /* ---------- Theme toggle ---------- */
+  /* ---------- Theme: the new edition spreads from the toggle ---------- */
   const toggle = $('#themeToggle');
-  function setTheme(t) {
+  const label = () => toggle.setAttribute('aria-label', theme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  function applyTheme(t, save) {
     root.setAttribute('data-theme', t);
-    try { localStorage.setItem('nexus-site-theme', t); } catch (e) {}
-    toggle.setAttribute('aria-label', t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
-    videos.forEach((v) => {
-      applyPoster(v);
-      if (v.dataset.loaded) loadVideo(v);
-    });
-    const lb = $('#lbVideo');
-    if (!$('#lightbox').hidden && lb.dataset.base) {
-      const t0 = lb.currentTime;
-      lb.src = `${lb.dataset.base}-${t}.mp4`;
-      lb.addEventListener('loadedmetadata', () => { lb.currentTime = t0; lb.play().catch(() => {}); }, { once: true });
+    if (save) { try { localStorage.setItem('nexus-site-theme', t); } catch (e) {} }
+    label();
+    videos.forEach((v) => { dress(v); if (v.dataset.src) load(v); });
+    const vv = $('#viewerVideo');
+    if ($('#viewer').open && vv.dataset.base) {
+      const t0 = vv.currentTime;
+      vv.src = `${vv.dataset.base}-${t}.mp4`;
+      vv.addEventListener('loadedmetadata', () => { vv.currentTime = t0; vv.play().catch(() => {}); }, { once: true });
     }
   }
-  toggle.setAttribute('aria-label', theme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  label();
   toggle.addEventListener('click', () => {
     const next = theme() === 'dark' ? 'light' : 'dark';
-    if (document.startViewTransition && !reduceMotion) document.startViewTransition(() => setTheme(next));
-    else setTheme(next);
+    if (!document.startViewTransition || reduced()) { applyTheme(next, true); return; }
+    const r = toggle.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    root.style.setProperty('--vx', x + 'px');
+    root.style.setProperty('--vy', y + 'px');
+    root.style.setProperty('--vr', Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 'px');
+    document.startViewTransition(() => applyTheme(next, true));
   });
-  // Follow the OS setting until the visitor picks one.
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
     let saved = null;
     try { saved = localStorage.getItem('nexus-site-theme'); } catch (err) {}
-    if (!saved) {
-      root.setAttribute('data-theme', e.matches ? 'light' : 'dark');
-      videos.forEach((v) => { applyPoster(v); if (v.dataset.loaded) loadVideo(v); });
-    }
+    if (!saved) applyTheme(e.matches ? 'dark' : 'light', false);
   });
 
-  /* ---------- Headline word reveal ---------- */
-  const headline = $('[data-split]');
-  if (headline) {
-    let i = 0;
-    const split = (node) => {
-      [...node.childNodes].forEach((child) => {
-        if (child.nodeType === 3) {
-          const frag = document.createDocumentFragment();
-          child.textContent.split(/(\s+)/).forEach((part) => {
-            if (!part) return;
-            if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(' ')); return; }
-            const s = document.createElement('span');
-            s.className = 'w';
-            s.style.setProperty('--i', i++);
-            s.textContent = part;
-            frag.appendChild(s);
-          });
-          node.replaceChild(frag, child);
-        } else if (child.nodeType === 1) split(child);
-      });
-    };
-    split(headline);
+  /* ---------- Layout state ---------- */
+  const nav = $('#nav');
+  const hero = $('.hero');
+  const copy = $('.hero__copy');
+  const win = $('#heroWindow');
+  const track = $('#tourTrack');
+  const chapters = $$('.chapter');
+  const bars = $$('.chapter__bar span');
+  const statement = $('[data-ink]');
+  const navLinks = $$('.nav__links a');
+  const targets = navLinks.map((a) => $(a.getAttribute('href')));
+
+  let m = { vw: innerWidth, vh: innerHeight };
+  let scene = false;
+
+  function measure() {
+    scene = sceneOn();
+    root.classList.toggle('scene', scene);
+    const vw = innerWidth, vh = innerHeight;
+    m = { vw, vh };
+    if (scene) {
+      copy.style.transform = '';
+      copy.style.opacity = '';
+      const cs = getComputedStyle(copy);
+      const rect = copy.getBoundingClientRect();
+      const padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight);
+      const stageTop = hero.offsetTop;
+      const w1 = Math.min(vw, vh * 1.6);
+      // Where the window sits at rest: under the copy, on the content edges (stage coordinates).
+      const copyBottom = rect.bottom - $('.hero__stage').getBoundingClientRect().top;
+      m.x0 = rect.left + padL;
+      m.w0 = rect.width - padL - padR;
+      m.y0 = copyBottom + Math.max(36, vh * 0.06);
+      m.w1 = w1; m.h1 = w1 / 1.6;
+      m.x1 = (vw - w1) / 2; m.y1 = (vh - m.h1) / 2;
+      m.heroTop = stageTop; m.heroLen = hero.offsetHeight - vh;
+      win.style.width = m.w1 + 'px';
+      win.style.height = m.h1 + 'px';
+      m.trackTop = track.getBoundingClientRect().top + scrollY;
+      m.trackLen = track.offsetHeight - vh;
+    } else {
+      win.style.cssText = '';
+      copy.style.cssText = '';
+    }
+    if (statement) {
+      const r = statement.getBoundingClientRect();
+      m.inkTop = r.top + scrollY; m.inkH = r.height;
+    }
+    frame(true);
   }
 
-  /* ---------- Scroll reveals ---------- */
-  const revealIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
-      if (e.isIntersecting) { e.target.classList.add('in'); revealIO.unobserve(e.target); }
+  /* ---------- The scene: the window grows to fill the screen ---------- */
+  function heroFrame() {
+    if (!scene) return;
+    const raw = clamp((scrollY - m.heroTop) / m.heroLen);
+    const g = easeInOut(clamp(raw / 0.72));
+    const s = lerp(m.w0 / m.w1, 1, g);
+    const x = lerp(m.x0, m.x1, g);
+    const y = lerp(m.y0, m.y1, g);
+    win.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${s.toFixed(4)})`;
+    win.style.setProperty('--wr', (lerp(14, 0, g) / s).toFixed(2) + 'px');
+    copy.style.transform = `translate3d(0, ${(-g * 160).toFixed(1)}px, 0)`;
+    copy.style.opacity = clamp(1 - g * 1.6).toFixed(3);
+    copy.style.pointerEvents = g > .4 ? 'none' : '';
+  }
+
+  /* ---------- Tour: pinned chapters, one frame ---------- */
+  let step = -1;
+  let tourLive = false;
+
+  function setStep(n) {
+    if (n === step) return;
+    const dir = n > step ? 1 : -1;
+    const old = stageVideos[step];
+    step = n;
+    chapters.forEach((c, i) => c.classList.toggle('is-active', i === n));
+    bars.forEach((b, i) => { b.style.transform = i < n ? 'scaleX(1)' : 'scaleX(0)'; });
+    if (!scene) return;
+    const v = stageVideos[n];
+    stageVideos.forEach((x) => { if (x !== v && x !== old) { x.classList.remove('is-on', 'is-under', 'is-moving'); x.pause(); } });
+    if (old && old !== v) { old.classList.remove('is-on', 'is-moving'); old.classList.add('is-under'); }
+    load(v);
+    const at = Number(v.dataset.start || 0);
+    const seek = () => { try { v.currentTime = at; } catch (e) {} };
+    if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
+    if (old && !reduced()) {
+      v.classList.remove('is-moving', 'is-under');
+      v.style.transition = 'none';
+      v.style.clipPath = dir > 0 ? 'inset(100% 0 0 0)' : 'inset(0 0 100% 0)';
+      v.style.transform = 'scale(1.06)';
+      v.classList.add('is-on');
+      void v.offsetWidth;
+      v.style.transition = '';
+      v.classList.add('is-moving');
+      v.style.clipPath = '';
+      v.style.transform = '';
+      setTimeout(() => { if (old !== stageVideos[step]) { old.pause(); old.classList.remove('is-under'); } }, 950);
+    } else {
+      v.classList.add('is-on');
+      if (old && old !== v) old.pause();
+    }
+    if (tourLive) play(v);
+    const next = stageVideos[n + 1];
+    if (next) load(next);
+  }
+
+  function tourFrame() {
+    if (!scene) return;
+    const t = clamp((scrollY - m.trackTop) / m.trackLen);
+    const live = scrollY + m.vh > m.trackTop && scrollY < m.trackTop + m.trackLen + m.vh;
+    if (live !== tourLive) {
+      tourLive = live;
+      const v = stageVideos[step];
+      if (v) { if (live) { load(v); play(v); } else v.pause(); }
+    }
+    setStep(Math.min(3, Math.floor(t * 4)));
+  }
+
+  (function bar() {
+    if (scene && step >= 0) {
+      const v = stageVideos[step];
+      if (v && v.duration) bars[step].style.transform = `scaleX(${(v.currentTime / v.duration).toFixed(4)})`;
+    }
+    requestAnimationFrame(bar);
+  })();
+
+  $$('[data-goto]').forEach((b) => b.addEventListener('click', () => {
+    if (!scene) return;
+    const n = Number(b.dataset.goto);
+    scrollTo({ top: m.trackTop + ((n + 0.5) / 4) * m.trackLen, behavior: reduced() ? 'auto' : 'smooth' });
+  }));
+
+  /* ---------- Statement: words ink in as it passes ---------- */
+  let words = [];
+  if (statement) {
+    [...statement.childNodes].forEach((c) => {
+      if (c.nodeType !== 3) return;
+      const frag = document.createDocumentFragment();
+      c.textContent.split(/(\s+)/).forEach((part) => {
+        if (!part) return;
+        if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(' ')); return; }
+        const s = document.createElement('span');
+        s.className = 'w';
+        s.textContent = part;
+        frag.appendChild(s);
+      });
+      statement.replaceChild(frag, c);
     });
-  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-  $$('.reveal').forEach((el) => revealIO.observe(el));
+    words = $$('.w', statement);
+    if (!reduced()) root.classList.add('ink-ready');
+  }
+  function inkFrame() {
+    if (!words.length) return;
+    if (reduced()) { root.classList.remove('ink-ready'); return; }
+    const p = clamp((scrollY + m.vh * 0.8 - m.inkTop) / (m.inkH + m.vh * 0.35));
+    const lit = Math.round(p * words.length);
+    words.forEach((w, i) => w.classList.toggle('on', i < lit));
+  }
 
-  /* ---------- Nav state ---------- */
-  const nav = $('.nav');
-  const navLinks = $$('.nav-links a');
-  const sections = navLinks.map((a) => $(a.getAttribute('href'))).filter(Boolean);
+  /* ---------- Nav: solid past the top, out of the way while you read down ---------- */
+  let lastY = scrollY;
+  function navFrame() {
+    const y = scrollY;
+    nav.classList.toggle('is-solid', y > 8);
+    if (y > lastY + 4 && y > 240) nav.classList.add('is-hidden');
+    else if (y < lastY - 4 || y < 240) nav.classList.remove('is-hidden');
+    lastY = y;
+    const mid = m.vh * 0.4;
+    let cur = -1;
+    targets.forEach((t, i) => { if (!t) return; const r = t.getBoundingClientRect(); if (r.top < mid && r.bottom > mid) cur = i; });
+    navLinks.forEach((a, i) => a.classList.toggle('is-current', i === cur));
+  }
+  nav.addEventListener('focusin', () => nav.classList.remove('is-hidden'));
 
-  /* ---------- Hero tilt flattens as you scroll ---------- */
-  const tilt = $('#heroTilt');
   let ticking = false;
-  function onScroll() {
-    if (ticking) return;
+  function frame(force) {
+    if (ticking && !force) return;
     ticking = true;
     requestAnimationFrame(() => {
       ticking = false;
-      nav.classList.toggle('scrolled', scrollY > 8);
-      if (tilt && !reduceMotion) {
-        const r = tilt.getBoundingClientRect();
-        const vh = innerHeight;
-        // 1 when the frame's top is near the bottom of the viewport, 0 once it reaches ~25% from the top.
-        const p = Math.min(1, Math.max(0, (r.top - vh * 0.12) / (vh * 0.55)));
-        tilt.style.setProperty('--tilt', p.toFixed(3));
-      }
-      const mid = innerHeight * 0.35;
-      let current = null;
-      sections.forEach((s) => { const r = s.getBoundingClientRect(); if (r.top < mid && r.bottom > mid) current = s; });
-      navLinks.forEach((a) => a.classList.toggle('is-current', current && a.getAttribute('href') === '#' + current.id));
+      heroFrame();
+      tourFrame();
+      inkFrame();
+      navFrame();
     });
   }
-  addEventListener('scroll', onScroll, { passive: true });
-  addEventListener('resize', onScroll);
-  onScroll();
-
-  /* ---------- Story: sticky stage follows the active chapter ---------- */
-  const chapters = $$('.chapter');
-  const tabs = $$('.stage-tabs button');
-  const stageUrl = $('#stageUrl');
-  const progress = $('#stageProgress');
-  const stage = $('.stage');
-  const labels = ['Artifacts', 'Knowledge base · northwind-handbook.pdf', 'Python · Pyodide', 'Analyst mode'];
-  let active = 0;
-  let stageVisible = false;
-
-  const stageIsShown = () => stage && getComputedStyle(stage).display !== 'none';
-
-  function setStep(n) {
-    active = n;
-    chapters.forEach((c, i) => c.classList.toggle('is-active', i === n));
-    tabs.forEach((b, i) => b.classList.toggle('is-active', i === n));
-    if (stageUrl) stageUrl.textContent = labels[n];
-    stageVideos.forEach((v, i) => {
-      const on = i === n;
-      v.classList.toggle('is-active', on);
-      if (on && stageVisible && stageIsShown()) {
-        loadVideo(v);
-        try { v.currentTime = 0; } catch (e) {}
-        tryPlay(v);
-      } else v.pause();
-    });
-    // Warm up the next clip so the crossfade has something to show.
-    const next = stageVideos[n + 1];
-    if (next && stageIsShown()) loadVideo(next);
-  }
-
-  const chapterIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => { if (e.isIntersecting) setStep(Number(e.target.dataset.step)); });
-  }, { rootMargin: '-45% 0px -45% 0px' });
-  chapters.forEach((c) => chapterIO.observe(c));
-
-  if (stage) {
-    new IntersectionObserver(([e]) => {
-      stageVisible = e.isIntersecting;
-      const v = stageVideos[active];
-      if (stageVisible && stageIsShown()) { loadVideo(v); tryPlay(v); }
-      else stageVideos.forEach((x) => x.pause());
-    }, { threshold: 0.2 }).observe(stage);
-  }
-
-  tabs.forEach((b) => b.addEventListener('click', () => {
-    const c = chapters[Number(b.dataset.goto)];
-    const top = c.getBoundingClientRect().top + scrollY + c.offsetHeight / 2 - innerHeight / 2;
-    scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
-  }));
-
-  (function tickProgress() {
-    const v = stageVideos[active];
-    if (v && v.duration && progress) progress.style.width = (v.currentTime / v.duration * 100).toFixed(2) + '%';
-    requestAnimationFrame(tickProgress);
-  })();
+  addEventListener('scroll', () => frame(), { passive: true });
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(measure, 120); });
+  reducedMQ.addEventListener('change', measure);
+  wideMQ.addEventListener('change', measure);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+  addEventListener('load', measure);
+  measure();
   setStep(0);
 
-  /* ---------- Lightbox ---------- */
-  const lb = $('#lightbox');
-  const lbVideo = $('#lbVideo');
-  const lbCaption = $('#lbCaption');
-  let lastFocus = null;
-
-  function openLightbox(base, caption, startAt) {
-    lastFocus = document.activeElement;
-    lbVideo.dataset.base = base;
-    lbVideo.src = `${base}-${theme()}.mp4`;
-    lbVideo.poster = `${base}-${theme()}.jpg`;
-    lbCaption.textContent = caption || '';
-    lb.hidden = false;
+  /* ---------- Viewer ---------- */
+  const viewer = $('#viewer');
+  const vv = $('#viewerVideo');
+  const vcap = $('#viewerCaption');
+  function openViewer(base, caption, at) {
+    vv.dataset.base = base;
+    vv.src = `${base}-${theme()}.mp4`;
+    vv.poster = `${base}-${theme()}.jpg`;
+    vcap.textContent = caption || '';
     videos.forEach((v) => v.pause());
-    document.body.style.overflow = 'hidden';
-    lbVideo.addEventListener('loadedmetadata', () => { if (startAt) lbVideo.currentTime = startAt; }, { once: true });
-    lbVideo.play().catch(() => {});
-    $('.lb-close', lb).focus();
+    viewer.showModal();
+    vv.addEventListener('loadedmetadata', () => { if (at) vv.currentTime = at; }, { once: true });
+    vv.play().catch(() => {});
   }
-  function closeLightbox() {
-    lb.hidden = true;
-    lbVideo.pause();
-    lbVideo.removeAttribute('src');
-    lbVideo.load();
-    document.body.style.overflow = '';
-    if (lastFocus) lastFocus.focus();
-    visible.forEach((v) => tryPlay(v));
-    if (stageVisible && stageIsShown()) tryPlay(stageVideos[active]);
-  }
-
-  $$('[data-lightbox]').forEach((el) => {
-    el.setAttribute('role', 'button');
-    el.setAttribute('tabindex', '0');
-    el.setAttribute('aria-label', 'Play full size: ' + (el.dataset.caption || 'demo video'));
-    const open = () => {
-      const v = $('video', el);
-      openLightbox(v.dataset.base, el.dataset.caption, v.currentTime);
-    };
-    el.addEventListener('click', open);
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  viewer.addEventListener('close', () => {
+    vv.pause();
+    vv.removeAttribute('src');
+    vv.load();
+    seen.forEach((v) => play(v));
+    if (scene && tourLive && stageVideos[step]) play(stageVideos[step]);
+  });
+  viewer.addEventListener('click', (e) => { if (e.target === viewer || e.target.closest('.viewer__close')) viewer.close(); });
+  $$('[data-play]').forEach((b) => b.addEventListener('click', () => {
+    const v = $('video', b);
+    openViewer(v.dataset.base, b.dataset.caption, v.currentTime);
+  }));
+  $('#stage').addEventListener('click', () => {
+    const v = stageVideos[step];
+    openViewer(v.dataset.base, v.dataset.caption, v.currentTime);
   });
 
-  const stageFrame = $('.stage-frame');
-  if (stageFrame) {
-    stageFrame.addEventListener('click', () => {
-      const v = stageVideos[active];
-      openLightbox(v.dataset.base, v.dataset.caption, v.currentTime);
-    });
-  }
-
-  lb.addEventListener('click', (e) => { if (e.target === lb || e.target.closest('.lb-close')) closeLightbox(); });
-  addEventListener('keydown', (e) => {
-    if (lb.hidden) return;
-    if (e.key === 'Escape') closeLightbox();
-    if (e.key === 'Tab') {
-      // Keep focus inside the dialog.
-      const f = [$('.lb-close', lb), lbVideo];
-      const i = f.indexOf(document.activeElement);
-      e.preventDefault();
-      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
-    }
-  });
-
-  /* ---------- Citation demo ---------- */
-  const card = $('.answer-card');
-  if (card) {
-    const cites = $$('.cite', card);
+  /* ---------- Citations: a mark lights its passage on the page ---------- */
+  const answer = $('.answer');
+  if (answer) {
+    const marks = $$('.m', answer);
+    const passages = $$('.sheet mark');
+    const pages = $$('.sheet__page');
     let pinned = null;
-    const popFor = (btn) => $('#' + btn.getAttribute('aria-describedby'));
-
-    function show(btn) {
-      $$('.pop', card).forEach((p) => p.classList.remove('is-open'));
-      cites.forEach((c) => c.classList.remove('is-open'));
-      const pop = popFor(btn);
-      const cr = card.getBoundingClientRect();
-      const br = btn.getBoundingClientRect();
-      pop.classList.add('is-open');
-      btn.classList.add('is-open');
-      const pw = pop.offsetWidth;
-      let left = br.left - cr.left + br.width / 2 - pw / 2;
-      left = Math.max(16, Math.min(left, cr.width - pw - 16));
-      let top = br.bottom - cr.top + 10;
-      if (br.bottom + pop.offsetHeight + 20 > innerHeight && br.top - cr.top > pop.offsetHeight + 20) {
-        top = br.top - cr.top - pop.offsetHeight - 10;
-      }
-      pop.style.left = left + 'px';
-      pop.style.top = top + 'px';
+    function show(p) {
+      marks.forEach((b) => b.classList.toggle('is-on', b.dataset.p === p));
+      passages.forEach((el) => el.classList.toggle('is-on', el.dataset.p === p));
+      const host = $(`.sheet mark[data-p="${p}"]`).closest('.sheet__page');
+      pages.forEach((pg) => pg.classList.toggle('is-on', pg === host));
     }
-    function hide() {
-      if (pinned) return;
-      $$('.pop', card).forEach((p) => p.classList.remove('is-open'));
-      cites.forEach((c) => c.classList.remove('is-open'));
-    }
-
-    cites.forEach((btn) => {
-      btn.addEventListener('mouseenter', () => show(btn));
-      btn.addEventListener('mouseleave', hide);
-      btn.addEventListener('focus', () => show(btn));
-      btn.addEventListener('blur', () => { pinned = null; hide(); });
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (pinned === btn) { pinned = null; hide(); }
-        else { pinned = btn; show(btn); }
-      });
+    const rest = () => show(pinned || '1');
+    marks.forEach((b) => {
+      b.addEventListener('mouseenter', () => show(b.dataset.p));
+      b.addEventListener('focus', () => show(b.dataset.p));
+      b.addEventListener('mouseleave', rest);
+      b.addEventListener('blur', rest);
+      b.addEventListener('click', () => { pinned = b.dataset.p; show(pinned); });
     });
-    document.addEventListener('click', () => { pinned = null; hide(); });
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') { pinned = null; hide(); } });
+    show('1');
 
-    const tt = $('.trace-toggle', card);
-    tt.addEventListener('click', () => {
-      const open = tt.getAttribute('aria-expanded') === 'true';
-      tt.setAttribute('aria-expanded', String(!open));
-      $('#tracePanel').hidden = open;
+    const trail = $('.trail', answer);
+    trail.addEventListener('click', () => {
+      const open = trail.getAttribute('aria-expanded') === 'true';
+      trail.setAttribute('aria-expanded', String(!open));
+      $('#trail').hidden = open;
     });
   }
 
-  /* ---------- Copy commands ---------- */
+  /* ---------- Copy the commands ---------- */
   const copyBtn = $('#copyBtn');
   if (copyBtn) {
-    const commands = [
+    const text = [
       'git clone https://github.com/krishnavarshney/Nexus-AI.git',
-      'cd Nexus-AI',
-      'npm install',
+      'cd Nexus-AI && npm install',
       'cp .env.example .env',
       'npm run dev',
     ].join('\n');
     copyBtn.addEventListener('click', async () => {
       let ok = false;
-      try { await navigator.clipboard.writeText(commands); ok = true; } catch (e) {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
         const ta = document.createElement('textarea');
-        ta.value = commands; document.body.appendChild(ta); ta.select();
+        ta.value = text; document.body.appendChild(ta); ta.select();
         try { ok = document.execCommand('copy'); } catch (err) {}
         ta.remove();
       }
-      const label = $('span', copyBtn);
-      label.textContent = ok ? 'Copied' : 'Copy failed';
+      const l = $('span', copyBtn);
+      l.textContent = ok ? 'Copied' : 'Select and copy';
       copyBtn.classList.toggle('done', ok);
-      setTimeout(() => { label.textContent = 'Copy'; copyBtn.classList.remove('done'); }, 1800);
+      setTimeout(() => { l.textContent = 'Copy commands'; copyBtn.classList.remove('done'); }, 1800);
     });
   }
-
-  /* ---------- Count-up stats ---------- */
-  const countIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
-      if (!e.isIntersecting) return;
-      countIO.unobserve(e.target);
-      const el = e.target;
-      const end = Number(el.dataset.count);
-      if (reduceMotion || end === 0) { el.textContent = String(end); return; }
-      const t0 = performance.now();
-      const dur = 1200;
-      const step = (now) => {
-        const k = Math.min(1, (now - t0) / dur);
-        el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3))));
-        if (k < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    });
-  }, { threshold: 0.6 });
-  $$('[data-count]').forEach((el) => countIO.observe(el));
-
-  /* ---------- Card spotlight ---------- */
-  $$('[data-spot]').forEach((c) => {
-    c.addEventListener('pointermove', (e) => {
-      const r = c.getBoundingClientRect();
-      c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-      c.style.setProperty('--my', (e.clientY - r.top) + 'px');
-    });
-  });
 })();

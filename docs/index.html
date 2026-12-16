@@ -1,494 +1,392 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nexus AI · A multi-model AI workspace</title>
-  <meta name="description" content="Nexus AI is an open-source, multi-model AI workspace. Chat with Gemini, OpenAI, Anthropic, OpenRouter or Ollama, render live HTML artifacts, get cited answers from your own documents, and run Python in the browser.">
-  <meta name="theme-color" content="#07070a" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+  <title>Nexus AI · A self-hosted AI workspace where answers run</title>
+  <meta name="description" content="Nexus AI is a self-hosted workspace for Gemini, OpenAI, Anthropic, OpenRouter and Ollama models. Answers render as live apps, cite your own files page by page, and run Python in your browser.">
+  <meta name="theme-color" content="#f3f0e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11110f" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Nexus AI · A multi-model AI workspace">
-  <meta property="og:description" content="Live artifacts, cited answers from your files, Python in the browser, and five model providers in one interface.">
+  <meta property="og:title" content="Nexus AI · Ask any model. Get something that runs.">
+  <meta property="og:description" content="Live artifacts, answers cited to the page from your own files, and Python in the browser, across five model providers.">
   <meta property="og:url" content="https://krishnavarshney.github.io/Nexus-AI/">
-  <meta property="og:image" content="https://krishnavarshney.github.io/Nexus-AI/media/artifact-dark.jpg">
+  <meta property="og:image" content="https://krishnavarshney.github.io/Nexus-AI/media/artifact-light.jpg">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://krishnavarshney.github.io/Nexus-AI/media/artifact-dark.jpg">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c5cff'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M10 22V10l12 12V10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="twitter:image" content="https://krishnavarshney.github.io/Nexus-AI/media/artifact-light.jpg">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315140f'/%3E%3Ctext x='7' y='24' font-family='Georgia,serif' font-size='21' fill='%23f3f0e8'%3EN%3C/text%3E%3Crect x='22' y='6' width='5' height='5' fill='%23e0482a'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <script>
-    // Set the theme before first paint so there is no flash.
     (function () {
+      var d = document.documentElement;
       try {
         var saved = localStorage.getItem('nexus-site-theme');
-        var t = saved || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-        document.documentElement.setAttribute('data-theme', t);
+        d.setAttribute('data-theme', saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
       } catch (e) {}
-      document.documentElement.classList.add('js');
+      d.classList.add('js');
+      // If the script never runs, nothing stays hidden.
+      setTimeout(function () { d.classList.add('safe'); }, 2500);
     })();
   </script>
   <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+<!--
+  Plan
+  Kind: software (an AI workspace). Persuade surface.
+  World: an annotated edition. Paper ground and ink, night edition for dark, one proofreader's red
+  for marks and actions. Newsreader for display, Schibsted Grotesk for text, JetBrains Mono only for
+  code and data. No gradients, glows or glass.
+  Motion: hero lines rise once on load; one scene (the product window grows to fill the screen);
+  two moments (pinned tour chapters with wipes; a statement that inks in as it scrolls past);
+  hover and press on every control. Nothing else moves because the page scrolled.
+-->
   <a class="skip" href="#main">Skip to content</a>
 
-  <div class="bg" aria-hidden="true">
-    <div class="aurora a1"></div>
-    <div class="aurora a2"></div>
-    <div class="aurora a3"></div>
-    <div class="grid-lines"></div>
-    <div class="grain"></div>
-  </div>
-
-  <header class="nav" id="top">
-    <div class="nav-inner">
-      <a class="brand" href="#top" aria-label="Nexus AI home">
-        <span class="logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="28" height="28"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><path d="M10 22V10l12 12V10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </span>
-        <span>Nexus AI</span>
+  <header class="nav" id="nav">
+    <div class="wrap nav__row">
+      <a class="mark" href="#top" aria-label="Nexus AI, back to top">
+        <span class="mark__word">Nexus</span><span class="mark__ai">AI</span><span class="mark__dot" aria-hidden="true"></span>
       </a>
-      <nav class="nav-links" aria-label="Sections">
+      <nav class="nav__links" aria-label="Sections">
         <a href="#tour">Tour</a>
-        <a href="#features">Features</a>
         <a href="#citations">Citations</a>
+        <a href="#specs">Specs</a>
         <a href="#status">Status</a>
-        <a href="#start">Quick start</a>
       </nav>
-      <div class="nav-actions">
-        <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to light theme" title="Toggle theme">
-          <svg class="i-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <svg class="i-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <div class="nav__actions">
+        <button class="theme" id="themeToggle" type="button" aria-label="Switch to dark theme">
+          <span class="theme__icon" aria-hidden="true">
+            <svg class="theme__sun" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <svg class="theme__moon" viewBox="0 0 24 24" width="18" height="18"><path d="M20.5 13.4A8.5 8.5 0 1 1 10.6 3.5a6.6 6.6 0 0 0 9.9 9.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </span>
         </button>
-        <a class="btn btn-ghost btn-sm gh" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">
+        <a class="btn btn--ink btn--sm" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-          <span>GitHub</span>
+          <span>View on GitHub</span>
         </a>
       </div>
     </div>
   </header>
 
   <main id="main">
-    <!-- HERO -->
-    <section class="hero">
-      <div class="container hero-copy">
-        <p class="eyebrow reveal"><span class="pulse" aria-hidden="true"></span> Open source · Beta · Self-hosted</p>
-        <h1 class="headline" data-split>
-          Your chat window,
-          <em>turned into a workspace.</em>
-        </h1>
-        <p class="lede reveal" style="--d:.5s">
-          Nexus AI lets you talk to Gemini, OpenAI, Anthropic, OpenRouter or a local Ollama model, and then actually do something with the answer. Watch a dashboard render while it is being written. Ask your PDFs a question and check every claim against the page it came from. Run the Python it writes, right in the browser.
-        </p>
-        <div class="cta-row reveal" style="--d:.65s">
-          <a class="btn btn-primary" href="#tour">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-            Watch the tour
-          </a>
-          <a class="btn btn-ghost" href="#start">
-            Run it locally
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </a>
-        </div>
-      </div>
 
-      <div class="container hero-stage">
-        <div class="tilt" id="heroTilt">
-          <div class="frame glow" data-lightbox="artifact" data-caption="Artifacts: a dashboard renders live as the model writes it">
-            <div class="frame-bar" aria-hidden="true">
-              <span class="dots"><i></i><i></i><i></i></span>
-              <span class="url">localhost:3000</span>
-              <span class="expand">
-                <svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-              </span>
-            </div>
-            <div class="frame-media">
-              <video class="tv" data-base="media/artifact" muted playsinline loop preload="metadata" aria-label="Screen recording: Nexus AI building an interactive launch dashboard as an artifact"></video>
+    <!-- Hero and the one scene: the product window grows until it fills the screen. -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__stage">
+        <div class="wrap hero__copy">
+          <h1 id="hero-title" class="hero__title">
+            <span class="line"><span>Ask any model.</span></span>
+            <span class="line"><span>Get something <i>that runs.</i></span></span>
+          </h1>
+          <div class="hero__foot">
+            <p class="hero__lede enter" style="--d: .55s">
+              Nexus AI is a self-hosted workspace for Gemini, OpenAI, Anthropic, OpenRouter and local Ollama models. Answers render as live apps, cite your own files down to the page, and run Python right in the browser.
+            </p>
+            <div class="hero__actions enter" style="--d: .7s">
+              <a class="btn btn--signal" href="#start">
+                Install it locally
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </a>
+              <a class="btn btn--line" href="#tour">Watch the tour</a>
+              <p class="hero__fact">Runs on one Node 22 server · public beta</p>
             </div>
           </div>
-          <div class="float-chip c1 reveal" style="--d:1s" aria-hidden="true">
-            <span class="chip-dot" style="--c:var(--a2)"></span> Rendering artifact · 7d / 30d toggle works
-          </div>
-          <div class="float-chip c2 reveal" style="--d:1.2s" aria-hidden="true">
-            <span class="kbd">⌘</span><span class="kbd">K</span> command palette
-          </div>
+        </div>
+
+        <div class="hero__window" id="heroWindow">
+          <button class="window" type="button" data-play="artifact" data-caption="Artifacts: a dashboard renders beside the chat while the model writes it">
+            <span class="sr-only">Play the artifacts recording full size</span>
+            <video class="tv" data-base="media/artifact" muted playsinline loop preload="metadata" aria-hidden="true"></video>
+          </button>
         </div>
       </div>
+    </section>
 
-      <div class="container">
-        <div class="marquee" aria-label="Supported model providers">
-          <div class="marquee-track">
-            <span>Google Gemini</span><span>OpenAI</span><span>Anthropic</span><span>OpenRouter</span><span>Ollama</span><span>MCP servers</span><span>Pyodide</span><span>pdf.js</span>
-            <span aria-hidden="true">Google Gemini</span><span aria-hidden="true">OpenAI</span><span aria-hidden="true">Anthropic</span><span aria-hidden="true">OpenRouter</span><span aria-hidden="true">Ollama</span><span aria-hidden="true">MCP servers</span><span aria-hidden="true">Pyodide</span><span aria-hidden="true">pdf.js</span>
+    <!-- Moment one: pinned chapters. One frame, four recordings, the scroll walks through them. -->
+    <section class="tour" id="tour" aria-labelledby="tour-title">
+      <div class="tour__track" id="tourTrack">
+        <div class="tour__sticky">
+          <div class="wrap tour__grid">
+            <div class="tour__side">
+              <h2 id="tour-title">Four things it does that a chat box can't.</h2>
+              <ol class="chapters" id="chapters">
+                <li class="chapter is-active" data-step="0">
+                  <button type="button" class="chapter__head" data-goto="0">
+                    <span class="chapter__title">Live artifacts</span>
+                    <span class="chapter__bar" aria-hidden="true"><span></span></span>
+                  </button>
+                  <p class="chapter__text">Ask for a dashboard and it renders beside the chat while the model is still writing. Click through it, shrink it to a phone, download it. It runs in a sandboxed frame that can't reach your keys.</p>
+                  <figure class="chapter__media">
+                    <button class="window" type="button" data-play="artifact" data-caption="Artifacts: a dashboard renders beside the chat while the model writes it"><span class="sr-only">Play full size</span><video class="tv" data-base="media/artifact" muted playsinline loop preload="none" aria-hidden="true"></video></button>
+                  </figure>
+                </li>
+                <li class="chapter" data-step="1">
+                  <button type="button" class="chapter__head" data-goto="1">
+                    <span class="chapter__title">Answers with page numbers</span>
+                    <span class="chapter__bar" aria-hidden="true"><span></span></span>
+                  </button>
+                  <p class="chapter__text">Upload a PDF or Word file and switch on Web &amp; Docs. The passages that matter are pulled for each question, and every claim carries a mark with the file and page it came from.</p>
+                  <figure class="chapter__media">
+                    <button class="window" type="button" data-play="knowledge" data-caption="Knowledge base: an answer cited to pages of an uploaded handbook"><span class="sr-only">Play full size</span><video class="tv" data-base="media/knowledge" muted playsinline loop preload="none" aria-hidden="true"></video></button>
+                  </figure>
+                </li>
+                <li class="chapter" data-step="2">
+                  <button type="button" class="chapter__head" data-goto="2">
+                    <span class="chapter__title">Python in your browser</span>
+                    <span class="chapter__bar" aria-hidden="true"><span></span></span>
+                  </button>
+                  <p class="chapter__text">Press Run on any Python block. Pyodide executes it in a Web Worker on your own machine, loads numpy and pandas when the code imports them, and stops anything that runs past 30 seconds.</p>
+                  <figure class="chapter__media">
+                    <button class="window" type="button" data-play="python" data-caption="Python: a dice simulation runs in the browser through Pyodide"><span class="sr-only">Play full size</span><video class="tv" data-base="media/python" muted playsinline loop preload="none" aria-hidden="true"></video></button>
+                  </figure>
+                </li>
+                <li class="chapter" data-step="3">
+                  <button type="button" class="chapter__head" data-goto="3">
+                    <span class="chapter__title">Charts from numbers</span>
+                    <span class="chapter__bar" aria-hidden="true"><span></span></span>
+                  </button>
+                  <p class="chapter__text">Turn on Analyst and ask about your figures. The reply comes back as a bar, line, area or pie chart you can hover, with the takeaway written underneath.</p>
+                  <figure class="chapter__media">
+                    <button class="window" type="button" data-play="analyst" data-caption="Analyst mode: quarterly revenue as an interactive chart"><span class="sr-only">Play full size</span><video class="tv" data-base="media/analyst" muted playsinline loop preload="none" aria-hidden="true"></video></button>
+                  </figure>
+                </li>
+              </ol>
+            </div>
+
+            <div class="tour__stage" aria-hidden="true">
+              <button class="window stage" type="button" id="stage" tabindex="-1">
+                <video class="tv stage__v is-on" data-base="media/artifact" data-start="7" data-caption="Artifacts: a dashboard renders beside the chat while the model writes it" muted playsinline loop preload="none"></video>
+                <video class="tv stage__v" data-base="media/knowledge" data-start="13" data-caption="Knowledge base: an answer cited to pages of an uploaded handbook" muted playsinline loop preload="none"></video>
+                <video class="tv stage__v" data-base="media/python" data-start="7" data-caption="Python: a dice simulation runs in the browser through Pyodide" muted playsinline loop preload="none"></video>
+                <video class="tv stage__v" data-base="media/analyst" data-start="5" data-caption="Analyst mode: quarterly revenue as an interactive chart" muted playsinline loop preload="none"></video>
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- STORY / TOUR -->
-    <section class="story" id="tour" aria-labelledby="tour-title">
-      <div class="container">
-        <div class="section-head reveal">
-          <p class="kicker">The tour</p>
-          <h2 id="tour-title">Four things a normal chat app <em>can't</em> do.</h2>
-          <p class="sub">Each clip is a real recording of the app running in a browser. Scroll through, or click any clip to watch it full size.</p>
-        </div>
+    <!-- Moment two: the statement inks in as it scrolls past. -->
+    <section class="statement" aria-labelledby="statement-title">
+      <div class="wrap">
+        <h2 id="statement-title" class="statement__text" data-ink>
+          If it came from your files, it tells you which <span class="w">page<span class="pin" aria-hidden="true">p.7</span>.</span> If it didn't, it says so instead of <span class="w">guessing<span class="pin" aria-hidden="true">no source</span>.</span>
+        </h2>
+      </div>
+    </section>
 
-        <div class="story-grid">
-          <div class="chapters">
-            <article class="chapter" data-step="0" id="ch-artifacts">
-              <span class="step-num">01</span>
-              <h3>Artifacts that run, not code you copy.</h3>
-              <p>Ask for a dashboard, a game or an SVG and it renders in a side panel while the model is still typing. Click the buttons, toggle the ranges, resize to phone width. It runs in a sandboxed iframe with an opaque origin, so generated code can't reach your keys or the app.</p>
-              <ul class="ticks">
-                <li>Live preview and code view</li>
-                <li>Desktop, tablet and phone widths</li>
-                <li>Runtime errors surfaced, download or open in a tab</li>
+    <!-- Citation demo: hover a mark, the passage lights on the page it came from. -->
+    <section class="cite" id="citations" aria-labelledby="cite-title">
+      <div class="wrap">
+        <div class="cite__head">
+          <h2 id="cite-title">Hover a mark. Read the page.</h2>
+          <p class="lede">This is how a cited answer works in Nexus AI, rebuilt here in plain HTML. Hover or tap a mark and the passage lights up on its source page.</p>
+        </div>
+        <div class="cite__grid">
+          <article class="answer" aria-label="Sample answer">
+            <header class="answer__q">
+              <span class="who">You</span>
+              <p>How much parental leave do I get, and can I split it?</p>
+            </header>
+            <div class="answer__a">
+              <span class="who">Nexus</span>
+              <p>
+                Birthing parents get <b>20 weeks of fully paid leave</b> and non-birthing parents get <b>14 weeks</b><button type="button" class="m" data-p="1" aria-describedby="src-1">1</button>.
+                The 14 weeks can be taken in <b>up to three blocks</b> within the first year<button type="button" class="m" data-p="2" aria-describedby="src-2">2</button>,
+                and you should ask <b>at least 30 days ahead</b> when you can<button type="button" class="m" data-p="3" aria-describedby="src-3">3</button>.
+                It's separate from your <b>20 days of paid time off</b> a year<button type="button" class="m" data-p="4" aria-describedby="src-4">4</button>.
+              </p>
+              <button type="button" class="trail" aria-expanded="false" aria-controls="trail">
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                Cited 4 of 5 passages from handbook.pdf
+              </button>
+              <ol class="trail__list" id="trail" hidden>
+                <li><span>1</span> Page 7, Parental leave</li>
+                <li><span>2</span> Page 7, Parental leave</li>
+                <li><span>3</span> Page 7, Parental leave</li>
+                <li><span>4</span> Page 8, Paid time off</li>
+                <li class="off"><span>5</span> Page 6, Performance reviews <em>not cited</em></li>
+              </ol>
+            </div>
+          </article>
+
+          <div class="sheet" aria-live="polite">
+            <div class="sheet__page is-on" data-page="7">
+              <p class="sheet__run"><span>Northwind Labs · Employee handbook</span><span>7</span></p>
+              <h3>Parental leave</h3>
+              <p><mark id="src-1" data-p="1">Birthing parents receive 20 weeks of fully paid leave. Non-birthing parents receive 14 weeks of fully paid leave,</mark> <mark id="src-2" data-p="2">which can be taken in up to three blocks within the first year.</mark> <mark id="src-3" data-p="3">Leave must be requested at least 30 days in advance when possible.</mark></p>
+              <p class="sheet__filler">Our teams document decisions in writing so that anyone can catch up asynchronously. We prefer small, reversible changes and we review each other's work with care and candor.</p>
+              <p class="sheet__filler">Our teams document decisions in writing so that anyone can catch up asynchronously. We prefer small, reversible changes.</p>
+            </div>
+            <div class="sheet__page" data-page="8">
+              <p class="sheet__run"><span>Northwind Labs · Employee handbook</span><span>8</span></p>
+              <h3>Paid time off</h3>
+              <p><mark id="src-4" data-p="4">Full-time employees accrue 1.67 days of paid time off per month, which is 20 days per year.</mark> Unused days roll over up to a maximum balance of 30 days. The company also closes between December 24 and January 1.</p>
+              <p class="sheet__filler">Our teams document decisions in writing so that anyone can catch up asynchronously. We prefer small, reversible changes and we review each other's work with care and candor.</p>
+              <p class="sheet__filler">Our teams document decisions in writing so that anyone can catch up asynchronously. We prefer small, reversible changes.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Specs: a ruled sheet, not a card grid. -->
+    <section class="specs" id="specs" aria-labelledby="specs-title">
+      <div class="wrap">
+        <div class="specs__head">
+          <h2 id="specs-title">What else is in the box.</h2>
+          <p class="lede">The parts you notice after the first week.</p>
+        </div>
+        <dl class="sheetlist">
+          <div class="row">
+            <dt>Models</dt>
+            <dd>Gemini goes through your server, so its key never reaches the browser. OpenAI, Anthropic, OpenRouter and Ollama are called straight from the browser with keys you enter.</dd>
+            <dd class="row__data"><span class="chips"><span>Gemini</span><span>OpenAI</span><span>Anthropic</span><span>OpenRouter</span><span>Ollama</span></span></dd>
+          </div>
+          <div class="row">
+            <dt>Long conversations</dt>
+            <dd>History is trimmed to each model's context budget and older turns fold into a running summary, so a long thread keeps working instead of erroring out.</dd>
+            <dd class="row__data"><span class="meter" aria-hidden="true"><span class="meter__sum">summary</span><span class="meter__live"></span></span></dd>
+          </div>
+          <div class="row">
+            <dt>Workflows</dt>
+            <dd>No-code automations that run when you upload a document: summarize it, pull out entities, append them to your canvas.</dd>
+            <dd class="row__data"><span class="flow" aria-hidden="true"><span>Upload</span><i></i><span>Summarize</span><i></i><span>Extract</span><i></i><span>Canvas</span></span></dd>
+          </div>
+          <div class="row">
+            <dt>MCP tools</dt>
+            <dd>Connect Model Context Protocol servers, OAuth included. Server-side fetches are guarded against requests to private addresses.</dd>
+            <dd class="row__data"><code>/api/mcp</code></dd>
+          </div>
+          <div class="row">
+            <dt>Memory</dt>
+            <dd>Pinned facts and a long-term summary travel with every request. You can read and edit both.</dd>
+            <dd class="row__data"><span class="pinned">Prefers metric units</span></dd>
+          </div>
+          <div class="row">
+            <dt>Keyboard</dt>
+            <dd>A command palette, focus mode and new chat are one shortcut away. Several theme families, each in light and dark.</dd>
+            <dd class="row__data"><span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></dd>
+          </div>
+        </dl>
+
+        <div class="where" aria-labelledby="where-title">
+          <h3 id="where-title">Where it runs</h3>
+          <div class="where__grid">
+            <div class="where__col">
+              <p class="where__label">In your browser</p>
+              <ul>
+                <li>PDF and Word text extraction</li>
+                <li>Passage retrieval, page aware</li>
+                <li>Python through Pyodide</li>
+                <li>Artifacts in a sandboxed frame</li>
               </ul>
-              <figure class="chapter-media" data-lightbox="artifact" data-caption="Artifacts: a dashboard renders live as the model writes it">
-                <video class="tv" data-base="media/artifact" muted playsinline loop preload="none" aria-label="Screen recording of the artifacts feature"></video>
-              </figure>
-            </article>
-
-            <article class="chapter" data-step="1" id="ch-knowledge">
-              <span class="step-num">02</span>
-              <h3>Answers from your files, with receipts.</h3>
-              <p>Drop in a PDF or a Word doc. Text is extracted in your browser, page numbers included. Turn on Web &amp; Docs and the relevant passages are retrieved for each question. Every claim gets a chip that shows the exact passage it came from when you hover it.</p>
-              <ul class="ticks">
-                <li>PDF, DOCX, TXT, Markdown, CSV and code</li>
-                <li>Citations with file and page</li>
-                <li>A trace of which passages were used and cited</li>
+            </div>
+            <div class="where__wire" aria-hidden="true"><span></span></div>
+            <div class="where__col">
+              <p class="where__label">On your server</p>
+              <ul>
+                <li>Gemini proxy, streamed over SSE</li>
+                <li>MCP client with OAuth</li>
+                <li>Rate limits and security headers</li>
+                <li><code>/healthz</code> and graceful shutdown</li>
               </ul>
-              <figure class="chapter-media" data-lightbox="knowledge" data-caption="Knowledge base: cited answers from an uploaded 12-page handbook">
-                <video class="tv" data-base="media/knowledge" muted playsinline loop preload="none" aria-label="Screen recording of a cited answer from an uploaded PDF"></video>
-              </figure>
-            </article>
-
-            <article class="chapter" data-step="2" id="ch-python">
-              <span class="step-num">03</span>
-              <h3>Python that runs where you are.</h3>
-              <p>Hit Run on any Python block. It executes locally through Pyodide in a Web Worker, so nothing goes to a server and nothing touches your backend. Output lands right under the code. numpy and pandas load on first import, and runaway loops get stopped after 30 seconds.</p>
-              <ul class="ticks">
-                <li>WebAssembly, no server sandbox to maintain</li>
-                <li>stdout and stderr shown together</li>
-                <li>30 second timeout on every run</li>
-              </ul>
-              <figure class="chapter-media" data-lightbox="python" data-caption="Python: a dice simulation runs in the browser via Pyodide">
-                <video class="tv" data-base="media/python" muted playsinline loop preload="none" aria-label="Screen recording of Python running in the browser"></video>
-              </figure>
-            </article>
-
-            <article class="chapter" data-step="3" id="ch-analyst">
-              <span class="step-num">04</span>
-              <h3>Numbers become charts.</h3>
-              <p>Flip on Analyst mode and ask about your data. Instead of a wall of figures you get an interactive chart inside the reply, with tooltips and a written takeaway underneath.</p>
-              <ul class="ticks">
-                <li>Bar, line, area and pie charts</li>
-                <li>Rendered inline with Recharts</li>
-                <li>Toggle per message</li>
-              </ul>
-              <figure class="chapter-media" data-lightbox="analyst" data-caption="Analyst mode: quarterly revenue turned into an interactive chart">
-                <video class="tv" data-base="media/analyst" muted playsinline loop preload="none" aria-label="Screen recording of Analyst mode rendering a chart"></video>
-              </figure>
-            </article>
-          </div>
-
-          <div class="stage" aria-hidden="true">
-            <div class="stage-sticky">
-              <div class="frame stage-frame glow">
-                <div class="frame-bar">
-                  <span class="dots"><i></i><i></i><i></i></span>
-                  <span class="url" id="stageUrl">Artifacts</span>
-                  <span class="expand"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
-                </div>
-                <div class="frame-media stage-media">
-                  <video class="tv stage-video is-active" data-step="0" data-base="media/artifact" data-caption="Artifacts: a dashboard renders live as the model writes it" muted playsinline loop preload="none" tabindex="-1"></video>
-                  <video class="tv stage-video" data-step="1" data-base="media/knowledge" data-caption="Knowledge base: cited answers from an uploaded 12-page handbook" muted playsinline loop preload="none" tabindex="-1"></video>
-                  <video class="tv stage-video" data-step="2" data-base="media/python" data-caption="Python: a dice simulation runs in the browser via Pyodide" muted playsinline loop preload="none" tabindex="-1"></video>
-                  <video class="tv stage-video" data-step="3" data-base="media/analyst" data-caption="Analyst mode: quarterly revenue turned into an interactive chart" muted playsinline loop preload="none" tabindex="-1"></video>
-                </div>
-                <div class="progress"><span id="stageProgress"></span></div>
-              </div>
-              <div class="stage-tabs">
-                <button type="button" data-goto="0" class="is-active">Artifacts</button>
-                <button type="button" data-goto="1">Citations</button>
-                <button type="button" data-goto="2">Python</button>
-                <button type="button" data-goto="3">Analyst</button>
-              </div>
             </div>
-          </div>
-        </div>
-        <p class="disclosure reveal">Recorded from the real app: the UI, the document retrieval, the artifact sandbox and Pyodide are all doing real work. The model replies in these clips were scripted so the demo is reproducible and doesn't depend on a live API key.</p>
-      </div>
-    </section>
-
-    <!-- FEATURES BENTO -->
-    <section class="features" id="features" aria-labelledby="features-title">
-      <div class="container">
-        <div class="section-head reveal">
-          <p class="kicker">Everything else</p>
-          <h2 id="features-title">The parts you notice <em>on day ten.</em></h2>
-        </div>
-
-        <div class="bento">
-          <article class="card span-2 reveal" data-spot>
-            <div class="card-copy">
-              <h3>Five providers, one thread</h3>
-              <p>Switch from Gemini to Claude to a local Llama mid-conversation. The Gemini key stays on your server; other keys stay in your browser and go straight to the provider.</p>
-            </div>
-            <div class="viz viz-models" aria-hidden="true">
-              <div class="model-pill" style="--i:0">Gemini Flash</div>
-              <div class="model-pill" style="--i:1">Claude</div>
-              <div class="model-pill" style="--i:2">GPT</div>
-              <div class="model-pill" style="--i:3">OpenRouter</div>
-              <div class="model-pill" style="--i:4">Ollama · local</div>
-            </div>
-          </article>
-
-          <article class="card reveal" data-spot style="--d:.08s">
-            <div class="card-copy">
-              <h3>Long chats that don't break</h3>
-              <p>History is trimmed to each model's budget and older turns fold into a rolling summary instead of erroring out.</p>
-            </div>
-            <div class="viz viz-context" aria-hidden="true">
-              <div class="ctx-bar"><span class="ctx-sum">summary</span><span class="ctx-fill"></span></div>
-              <div class="ctx-legend"><span>older turns → summary</span><span>budget</span></div>
-            </div>
-          </article>
-
-          <article class="card reveal" data-spot style="--d:.12s">
-            <div class="card-copy">
-              <h3>No-code workflows</h3>
-              <p>Upload a document and let a workflow summarize it, pull out entities and append them to your canvas.</p>
-            </div>
-            <div class="viz viz-flow" aria-hidden="true">
-              <span class="node">Upload</span><span class="wire"></span><span class="node">Summarize</span><span class="wire"></span><span class="node">Extract</span><span class="wire"></span><span class="node">Canvas</span>
-            </div>
-          </article>
-
-          <article class="card reveal" data-spot style="--d:.16s">
-            <div class="card-copy">
-              <h3>MCP tools</h3>
-              <p>Connect Model Context Protocol servers, OAuth included, with an SSRF-guarded fetch on the server.</p>
-            </div>
-            <div class="viz viz-mcp" aria-hidden="true">
-              <span class="hub">MCP</span>
-              <span class="sat s1">files</span><span class="sat s2">search</span><span class="sat s3">db</span>
-            </div>
-          </article>
-
-          <article class="card reveal" data-spot style="--d:.2s">
-            <div class="card-copy">
-              <h3>Memory you can edit</h3>
-              <p>Pinned memories and a long-term summary travel with every request. You can read and change both.</p>
-            </div>
-            <div class="viz viz-memory" aria-hidden="true">
-              <span class="mem">Prefers metric units</span>
-              <span class="mem">Works in fintech</span>
-              <span class="mem">Writes in British English</span>
-            </div>
-          </article>
-
-          <article class="card span-2 reveal" data-spot style="--d:.24s">
-            <div class="card-copy">
-              <h3>Built for the keyboard</h3>
-              <p>Command palette, focus mode and new chat are one shortcut away. Multiple theme families, each with light and dark.</p>
-            </div>
-            <div class="viz viz-keys" aria-hidden="true">
-              <div class="palette">
-                <div class="palette-input"><span class="kbd">⌘</span><span class="kbd">K</span><span class="typing">new chat with Claude</span></div>
-                <div class="palette-row is-hot"><span>New chat</span><span class="kbd-group"><span class="kbd">⌘</span><span class="kbd">⇧</span><span class="kbd">N</span></span></div>
-                <div class="palette-row"><span>Focus mode</span><span class="kbd-group"><span class="kbd">⌘</span><span class="kbd">.</span></span></div>
-                <div class="palette-row"><span>Switch theme</span><span class="swatches"><i style="--s:#18181b"></i><i style="--s:#f4f4f5"></i><i style="--s:#7c5cff"></i><i style="--s:#f97316"></i></span></div>
-              </div>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- CITATION DEMO -->
-    <section class="citations" id="citations" aria-labelledby="cite-title">
-      <div class="container cite-grid">
-        <div class="section-head left reveal">
-          <p class="kicker">Try it here</p>
-          <h2 id="cite-title">Don't trust the answer. <em>Check it.</em></h2>
-          <p class="sub">This is how a knowledge-base answer looks in Nexus AI. Hover or tap a citation to see the passage behind it. If a claim has no source in your files, the model is told to say so instead of guessing.</p>
-        </div>
-
-        <div class="answer-card reveal" style="--d:.1s">
-          <div class="answer-head">
-            <span class="avatar">N</span>
-            <div>
-              <strong>Nexus</strong>
-              <span class="meta">Web &amp; Docs · 1 file · 4 passages retrieved</span>
-            </div>
-          </div>
-          <div class="trace" id="citeTrace">
-            <button type="button" class="trace-toggle" aria-expanded="false" aria-controls="tracePanel">
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-              Cited 3 of 4 passages from <b>northwind-handbook.pdf</b>
-            </button>
-            <ol class="trace-panel" id="tracePanel" hidden>
-              <li><span class="n">1</span> Page 7 · Parental leave <span class="tag">cited</span></li>
-              <li><span class="n">2</span> Page 7 · Eligibility <span class="tag">cited</span></li>
-              <li><span class="n">3</span> Page 8 · Returning to work <span class="tag">cited</span></li>
-              <li><span class="n">4</span> Page 6 · Sick leave <span class="tag muted">not cited</span></li>
-            </ol>
-          </div>
-          <p class="answer">
-            Northwind offers <strong>16 weeks of fully paid parental leave</strong> to the primary caregiver and 6 weeks to the secondary caregiver<button type="button" class="cite" data-cite="1" aria-describedby="pop-1">northwind-handbook.pdf · p.7</button>.
-            You qualify after <strong>6 months of continuous employment</strong>, and it applies to birth, adoption and foster placement<button type="button" class="cite" data-cite="2" aria-describedby="pop-2">p.7</button>.
-            When you come back you can work a <strong>phased return at 60% hours</strong> for up to four weeks on full pay<button type="button" class="cite" data-cite="3" aria-describedby="pop-3">p.8</button>.
-          </p>
-          <div class="pop" id="pop-1" role="tooltip"><span class="pop-head">[1] northwind-handbook.pdf · page 7</span>“Employees who are the primary caregiver are entitled to sixteen (16) weeks of parental leave at full base pay. Secondary caregivers are entitled to six (6) weeks at full base pay.”</div>
-          <div class="pop" id="pop-2" role="tooltip"><span class="pop-head">[2] northwind-handbook.pdf · page 7</span>“Eligibility begins after six months of continuous employment and covers birth, adoption, and foster placement.”</div>
-          <div class="pop" id="pop-3" role="tooltip"><span class="pop-head">[3] northwind-handbook.pdf · page 8</span>“Returning parents may opt into a phased return of up to four weeks, working 60% of contracted hours while receiving full pay.”</div>
-          <p class="fineprint">Sample company and handbook, made up for this demo.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- UNDER THE HOOD -->
-    <section class="hood" aria-labelledby="hood-title">
-      <div class="container">
-        <div class="section-head reveal">
-          <p class="kicker">Under the hood</p>
-          <h2 id="hood-title">Your browser does <em>most of the work.</em></h2>
-          <p class="sub">PDF parsing, retrieval, Python and artifact rendering all happen client-side. The server is a thin Express proxy for Gemini, MCP and the skills catalog.</p>
-        </div>
-        <div class="stats">
-          <div class="stat reveal"><span class="num" data-count="5">0</span><span class="label">model providers</span></div>
-          <div class="stat reveal" style="--d:.08s"><span class="num" data-count="6">0</span><span class="label">document formats</span></div>
-          <div class="stat reveal" style="--d:.16s"><span class="num" data-count="0">0</span><span class="label">servers needed to run Python</span></div>
-          <div class="stat reveal" style="--d:.24s"><span class="num" data-count="1">0</span><span class="label">port for UI and API</span></div>
-        </div>
-        <div class="arch reveal">
-          <div class="arch-col">
-            <h4>In your browser</h4>
-            <ul>
-              <li>React 19 SPA, Tailwind 4, shadcn/ui</li>
-              <li>Pyodide worker for Python</li>
-              <li>pdf.js and mammoth for documents</li>
-              <li>BM25 retrieval with page-aware chunks</li>
-              <li>Sandboxed iframe for artifacts</li>
-            </ul>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span></span></div>
-          <div class="arch-col">
-            <h4>On your server</h4>
-            <ul>
-              <li>Express 5 on Node 22, native TypeScript</li>
-              <li>Gemini proxy streaming over SSE</li>
-              <li>MCP client with OAuth</li>
-              <li>Rate limiting and security headers</li>
-              <li><code>/healthz</code> and graceful shutdown</li>
-            </ul>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- STATUS -->
     <section class="status" id="status" aria-labelledby="status-title">
-      <div class="container">
-        <div class="section-head reveal">
-          <p class="kicker">Straight answer</p>
-          <h2 id="status-title">Where it stands <em>today.</em></h2>
-          <p class="sub">Nexus AI is a beta. It works well as a personal, self-hosted workspace. It is not ready to put on the open internet for other people yet, and here is why.</p>
+      <div class="wrap">
+        <div class="status__head">
+          <h2 id="status-title">Ready for your laptop. Not yet for the open internet.</h2>
+          <p class="lede">Nexus AI is a beta. It works well as a personal workspace you run yourself. Before you put it in front of other people, these need to land.</p>
         </div>
-        <div class="status-grid">
-          <div class="status-card good reveal">
-            <h3><span class="badge ok">Works now</span></h3>
-            <ul>
+        <div class="status__grid">
+          <div>
+            <h3>Works today</h3>
+            <ul class="ticks">
               <li>Streaming chat across five providers</li>
               <li>Live artifacts in a sandbox</li>
-              <li>Cited answers from PDFs and DOCX</li>
-              <li>Python via Pyodide</li>
-              <li>Context window trimming and summaries</li>
+              <li>Cited answers from PDF and Word files</li>
+              <li>Python through Pyodide</li>
+              <li>Context trimming and rolling summaries</li>
               <li>Unit tests for retrieval and context logic</li>
             </ul>
           </div>
-          <div class="status-card next reveal" style="--d:.1s">
-            <h3><span class="badge warn">Next up</span></h3>
-            <ul>
-              <li>Real authentication (the login screen is a placeholder)</li>
-              <li>Protecting the <code>/api</code> routes</li>
+          <div>
+            <h3>Next up</h3>
+            <ul class="ticks ticks--next">
+              <li>Real sign-in (today's login screen is a placeholder)</li>
+              <li>Locking down the <code>/api</code> routes</li>
               <li>Server-side storage instead of localStorage</li>
-              <li>Moving provider keys off the browser</li>
-              <li>CI with the end-to-end tests committed</li>
-              <li>Semantic retrieval on top of keyword search</li>
+              <li>Provider keys moved off the browser</li>
+              <li>CI running the end-to-end tests</li>
+              <li>Semantic search alongside keyword retrieval</li>
             </ul>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- QUICK START -->
     <section class="start" id="start" aria-labelledby="start-title">
-      <div class="container start-grid">
-        <div class="section-head left reveal">
-          <p class="kicker">Quick start</p>
-          <h2 id="start-title">Running in <em>about a minute.</em></h2>
-          <p class="sub">You need Node.js 22.18 or newer and at least one provider key. Add more providers later under Settings → Connections.</p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">Star on GitHub</a>
-            <a class="btn btn-ghost" href="https://github.com/krishnavarshney/Nexus-AI#readme" rel="noopener">Read the docs</a>
+      <div class="wrap start__grid">
+        <div class="start__copy">
+          <h2 id="start-title">Running in about a minute.</h2>
+          <p class="lede">You need Node.js 22.18 or newer and one provider key. Add the rest later under Settings, Connections.</p>
+          <div class="start__actions">
+            <a class="btn btn--signal" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">Get the code</a>
+            <a class="btn btn--line" href="https://github.com/krishnavarshney/Nexus-AI#readme" rel="noopener">Read the README</a>
           </div>
         </div>
-        <div class="terminal reveal" style="--d:.1s">
-          <div class="term-bar">
-            <span class="dots"><i></i><i></i><i></i></span>
-            <span class="term-title">bash</span>
-            <button type="button" class="copy" id="copyBtn" aria-label="Copy commands">
+        <div class="term">
+          <div class="term__bar">
+            <span>Terminal</span>
+            <button type="button" class="term__copy" id="copyBtn">
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-              <span>Copy</span>
+              <span>Copy commands</span>
             </button>
           </div>
-<pre id="cmds"><code><span class="c"># clone and install</span>
+<pre><code><span class="c"># get it</span>
 <span class="p">$</span> git clone https://github.com/krishnavarshney/Nexus-AI.git
-<span class="p">$</span> cd Nexus-AI
-<span class="p">$</span> npm install
+<span class="p">$</span> cd Nexus-AI &amp;&amp; npm install
 
-<span class="c"># add your key, then start</span>
-<span class="p">$</span> cp .env.example .env    <span class="c"># set GEMINI_API_KEY</span>
+<span class="c"># add GEMINI_API_KEY, then start</span>
+<span class="p">$</span> cp .env.example .env
 <span class="p">$</span> npm run dev
 
-<span class="ok">➜</span>  Ready on <span class="u">http://localhost:3000</span></code></pre>
+<span class="ok">ready</span> http://localhost:3000</code></pre>
         </div>
       </div>
-    </section>
-
-    <section class="final">
-      <div class="container final-inner reveal">
-        <h2>Stop copying code out of a chat box.</h2>
-        <p>Clone it, point it at a model, and see what your prompts do when they can run.</p>
-        <a class="btn btn-primary btn-lg" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">Get Nexus AI on GitHub</a>
+      <div class="wrap close">
+        <p class="close__line">Stop pasting code out of a chat window.</p>
+        <a class="btn btn--signal btn--lg" href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">Get Nexus AI on GitHub</a>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="container footer-inner">
-      <span>Nexus AI · open source, in beta</span>
-      <span class="footer-links">
+    <div class="wrap footer__row">
+      <span class="mark mark--small"><span class="mark__word">Nexus</span><span class="mark__ai">AI</span><span class="mark__dot" aria-hidden="true"></span></span>
+      <nav class="footer__links" aria-label="Footer">
         <a href="https://github.com/krishnavarshney/Nexus-AI" rel="noopener">GitHub</a>
         <a href="https://github.com/krishnavarshney/Nexus-AI/issues" rel="noopener">Issues</a>
-        <a href="#top">Back to top ↑</a>
-      </span>
+        <a href="#top">Back to top</a>
+      </nav>
     </div>
+    <p class="wrap footer__note">Recordings are from the real app: the interface, retrieval, sandbox and Pyodide do real work, while the model replies were scripted so the demo repeats exactly. Northwind Labs and its handbook are made up. Type: Newsreader, Schibsted Grotesk and JetBrains Mono, under the SIL Open Font License.</p>
   </footer>
 
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Video player" hidden>
-    <button type="button" class="lb-close" aria-label="Close video">
+  <dialog class="viewer" id="viewer" aria-label="Recording">
+    <button type="button" class="viewer__close" aria-label="Close recording">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
-    <figure>
-      <video id="lbVideo" controls playsinline muted></video>
-      <figcaption id="lbCaption"></figcaption>
-    </figure>
-  </div>
+    <video id="viewerVideo" controls playsinline muted></video>
+    <p id="viewerCaption"></p>
+  </dialog>
 
   <script src="assets/site.js" defer></script>
 </body>
