@@ -4,6 +4,8 @@
 
 **A multi-model AI workspace: chat, live artifacts, documents, Python, workflows and tools in one interface.**
 
+**[See it in action →](https://krishnavarshney.github.io/Nexus-AI/)**
+
 ![React 19](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)
 ![Vite 6](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)
@@ -11,7 +13,7 @@
 ![Node 22.18+](https://img.shields.io/badge/Node-%3E%3D22.18-339933?logo=node.js&logoColor=white)
 ![Status: beta](https://img.shields.io/badge/status-beta-orange)
 
-[Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Configuration](#configuration) · [Architecture](#architecture) · [Project status](#project-status)
+[Website](https://krishnavarshney.github.io/Nexus-AI/) · [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Configuration](#configuration) · [Architecture](#architecture) · [Project status](#project-status)
 
 </div>
 
